@@ -49,6 +49,7 @@ export default function (data) {
 
   const res = http.post(`${BASE_URL}/api/reservations/holds`, payload, {
     headers: { 'Content-Type': 'application/json' },
+    responseCallback: http.expectedStatuses(201, 409),
   });
 
   holdLatency.add(res.timings.duration);
