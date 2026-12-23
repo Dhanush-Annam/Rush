@@ -68,3 +68,11 @@ rush:
     secret: ${RUSH_ADMISSION_SECRET:dev-only-change-me-to-a-32-byte-random-secret-key}
     token-ttl-seconds: ${RUSH_ADMISSION_TTL_SECONDS:300}
     enforce: ${RUSH_ADMISSION_ENFORCE:false}
+  queue:
+    auto-promote-enabled: ${RUSH_QUEUE_AUTO_PROMOTE:true}
+    promote-interval-ms: ${RUSH_QUEUE_PROMOTE_INTERVAL_MS:2000}
+    promote-batch-size: ${RUSH_QUEUE_PROMOTE_BATCH_SIZE:20}
+  rate-limit:
+    enabled: ${RUSH_RATE_LIMIT_ENABLED:true}
+    max-requests: ${RUSH_RATE_LIMIT_MAX_REQUESTS:100}
+    window-seconds: ${RUSH_RATE_LIMIT_WINDOW_SECONDS:10}

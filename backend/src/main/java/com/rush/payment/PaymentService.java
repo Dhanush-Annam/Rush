@@ -8,6 +8,7 @@ import com.rush.payment.PaymentDtos.PaymentWebhookResponse;
 import com.rush.reservation.IdempotencyService;
 import com.rush.reservation.IdempotencyService.ClaimResult;
 import com.rush.reservation.RedisSeatGate;
+import com.rush.stream.EventStreamHub;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -32,6 +33,7 @@ public class PaymentService {
     private final IdempotencyService idempotencyService;
     private final OutboxRepository outboxRepository;
     private final RedisSeatGate redisSeatGate;
+    private final EventStreamHub eventStreamHub;
     private final RushProperties properties;
     private final Clock clock;
 
@@ -45,6 +47,7 @@ public class PaymentService {
                           IdempotencyService idempotencyService,
                           OutboxRepository outboxRepository,
                           RedisSeatGate redisSeatGate,
+                          EventStreamHub eventStreamHub,
                           RushProperties properties,
                           Clock clock,
                           MeterRegistry meterRegistry) {
@@ -53,6 +56,7 @@ public class PaymentService {
         this.idempotencyService = idempotencyService;
         this.outboxRepository = outboxRepository;
         this.redisSeatGate = redisSeatGate;
+        this.eventStreamHub = eventStreamHub;
         this.properties = properties;
         this.clock = clock;
 
@@ -69,8 +73,17 @@ public class PaymentService {
 
         Timer.Sample sample = Timer.start();
         try {
-            PaymentWebhookResponse response = txTemplate.execute(status ->
+            WebhookOutcome outcome = txTemplate.execute(status ->
                     executeWebhookTransaction(effectiveKey, request));
+
+            // Publish SSE update ONLY after PostgreSQL transaction commits.
+            if (outcome != null && !outcome.response().replayed() && outcome.eventId() != null) {
+                if ("CONFIRMED".equals(outcome.response().reservationStatus())) {
+                    eventStreamHub.publishSeatUpdate(outcome.eventId(), outcome.seatId(), "BOOKED", null);
+                } else if ("PAYMENT_FAILED".equals(outcome.response().reservationStatus())) {
+                    eventStreamHub.publishSeatUpdate(outcome.eventId(), outcome.seatId(), "AVAILABLE", null);
+                }
+            }
 
             // Fault injection: real post-commit crash boundary.
             // DB transaction (seat BOOKED + reservation CONFIRMED + payment + outbox event) is ALREADY durably committed.
@@ -80,13 +93,13 @@ public class PaymentService {
                         "Simulated process crash after database commit; retry with the same Idempotency-Key to recover"
                 );
             }
-            return response;
+            return outcome == null ? null : outcome.response();
         } finally {
             sample.stop(confirmTimer);
         }
     }
 
-    private PaymentWebhookResponse executeWebhookTransaction(String idempotencyKey, PaymentWebhookRequest request) {
+    private WebhookOutcome executeWebhookTransaction(String idempotencyKey, PaymentWebhookRequest request) {
         ClaimResult<PaymentWebhookResponse> claim = idempotencyService.claim(
                 IDEMPOTENCY_SCOPE,
                 idempotencyKey,
@@ -102,7 +115,7 @@ public class PaymentService {
         );
         if (!claim.owner()) {
             PaymentWebhookResponse cached = claim.cachedResponse().orElseThrow();
-            return new PaymentWebhookResponse(
+            return new WebhookOutcome(null, null, new PaymentWebhookResponse(
                     cached.paymentId(),
                     cached.reservationId(),
                     cached.providerPaymentId(),
@@ -110,7 +123,7 @@ public class PaymentService {
                     cached.reservationStatus(),
                     true,
                     cached.processedAt()
-            );
+            ));
         }
 
         // Secondary uniqueness guard if a caller sent a new Idempotency-Key for the same providerPaymentId.
@@ -135,7 +148,7 @@ public class PaymentService {
                     p.id(), p.reservationId(), p.providerPaymentId(), p.paymentStatus(), p.reservationStatus(), true, p.createdAt()
             );
             idempotencyService.complete(IDEMPOTENCY_SCOPE, idempotencyKey, 200, replay);
-            return replay;
+            return new WebhookOutcome(null, null, replay);
         }
 
         ReservationRow res = jdbc.query("""
@@ -318,8 +331,10 @@ public class PaymentService {
         }
 
         idempotencyService.complete(IDEMPOTENCY_SCOPE, idempotencyKey, 200, response);
-        return response;
+        return new WebhookOutcome(res.eventId(), res.seatId(), response);
     }
+
+    private record WebhookOutcome(UUID eventId, UUID seatId, PaymentWebhookResponse response) {}
 
     private record PaymentFingerprint(
             UUID reservationId,

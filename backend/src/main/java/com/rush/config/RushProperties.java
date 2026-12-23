@@ -8,7 +8,9 @@ public record RushProperties(
         Hold hold,
         Reaper reaper,
         Outbox outbox,
-        Admission admission
+        Admission admission,
+        Queue queue,
+        RateLimit rateLimit
 ) {
     public record Hold(
             int ttlSeconds,
@@ -34,5 +36,17 @@ public record RushProperties(
             String secret,
             int tokenTtlSeconds,
             boolean enforce
+    ) {}
+
+    public record Queue(
+            boolean autoPromoteEnabled,
+            long promoteIntervalMs,
+            int promoteBatchSize
+    ) {}
+
+    public record RateLimit(
+            boolean enabled,
+            int maxRequests,
+            int windowSeconds
     ) {}
 }

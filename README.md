@@ -32,7 +32,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for state transitions, invarian
 
 - [x] **Phase 0:** Repository scaffold, Docker Compose (Postgres + Redis), architecture doc
 - [x] **Phase 1:** Core booking engine (`V1` schema, fencing-token state machine, pluggable hold strategies, idempotency, payment simulator, transactional outbox + ticket worker, Testcontainers concurrency suite)
-- [ ] **Phase 2:** Virtual waiting room, HMAC admission tokens, rate limiting, SSE live updates
+- [x] **Phase 2:** Virtual waiting room, HMAC admission tokens, rate limiting, SSE live updates
 - [ ] **Phase 3:** React + TypeScript seat map & live engineering demo / chaos dashboard
 - [ ] **Phase 4:** k6 benchmarks comparing locking strategies, Prometheus/Grafana dashboards, README results table
 

@@ -6,6 +6,7 @@ import com.rush.reservation.ReservationDtos.HoldSeatRequest;
 import com.rush.reservation.ReservationDtos.HoldSeatResponse;
 import com.rush.reservation.ReservationDtos.ReleaseSeatRequest;
 import com.rush.reservation.ReservationDtos.ReservationView;
+import com.rush.stream.EventStreamHub;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -28,6 +29,7 @@ public class ReservationService {
     private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate txTemplate;
     private final RedisSeatGate redisSeatGate;
+    private final EventStreamHub eventStreamHub;
     private final RushProperties properties;
     private final Clock clock;
 
@@ -39,12 +41,14 @@ public class ReservationService {
     public ReservationService(NamedParameterJdbcTemplate jdbc,
                               TransactionTemplate txTemplate,
                               RedisSeatGate redisSeatGate,
+                              EventStreamHub eventStreamHub,
                               RushProperties properties,
                               Clock clock,
                               MeterRegistry meterRegistry) {
         this.jdbc = jdbc;
         this.txTemplate = txTemplate;
         this.redisSeatGate = redisSeatGate;
+        this.eventStreamHub = eventStreamHub;
         this.properties = properties;
         this.clock = clock;
 
@@ -77,6 +81,9 @@ public class ReservationService {
                     executeHoldInTransaction(request, strategy, holdToken, holdTtl));
 
             holdSuccessCounter.increment();
+            if (response != null) {
+                eventStreamHub.publishSeatUpdate(response.eventId(), response.seatId(), "HELD", response.expiresAt());
+            }
             return response;
         } catch (RuntimeException ex) {
             if (acquiredRedisGate) {
@@ -301,6 +308,9 @@ public class ReservationService {
             redisSeatGate.release(res.eventId(), res.seatId(), res.holdToken());
             return findReservationByIdInternal(reservationId).orElseThrow();
         });
+        if (view != null) {
+            eventStreamHub.publishSeatUpdate(view.eventId(), view.seatId(), "AVAILABLE", null);
+        }
         return view;
     }
 
@@ -309,7 +319,7 @@ public class ReservationService {
      * never fight over the same expired rows and never clobber a freshly acquired hold.
      */
     public int reapExpiredHolds(int batchSize) {
-        Integer reaped = txTemplate.execute(status -> {
+        List<SeatTarget> reapedSeats = txTemplate.execute(status -> {
             List<SeatTarget> expired = jdbc.query("""
                     SELECT event_id, id AS seat_id, held_by AS user_id, hold_token, status
                     FROM seats
@@ -354,12 +364,15 @@ public class ReservationService {
 
                 redisSeatGate.release(seat.eventId(), seat.seatId(), seat.holdToken());
             }
-            return expired.size();
+            return expired;
         });
 
-        int count = reaped == null ? 0 : reaped;
+        int count = reapedSeats == null ? 0 : reapedSeats.size();
         if (count > 0) {
             holdExpiredReapedCounter.increment(count);
+            for (SeatTarget seat : reapedSeats) {
+                eventStreamHub.publishSeatUpdate(seat.eventId(), seat.seatId(), "AVAILABLE", null);
+            }
         }
         return count;
     }
