@@ -10,12 +10,36 @@ export type ScenarioType =
   | 'DUPLICATE_WEBHOOKS'
   | 'CRASH_AFTER_COMMIT';
 
+export type AppView =
+  | 'events'
+  | 'booking'
+  | 'tickets'
+  | 'chaos'
+  | 'ops'
+  | 'organizer';
+
+export interface UserView {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'USER' | 'ADMIN';
+}
+
+export interface AuthResponse {
+  token: string;
+  user: UserView;
+}
+
 export interface EventSummary {
   id: string;
   slug: string;
   name: string;
   venue: string;
   category: string;
+  description: string;
+  organizer: string;
+  status: 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'SOLD_OUT' | 'ENDED';
+  currency: string;
   startsAt: string;
   saleStartsAt: string;
   totalSeats: number;
@@ -23,6 +47,23 @@ export interface EventSummary {
   heldSeats: number;
   bookedSeats: number;
   maxSeatsPerUser: number;
+  minPriceCents: number;
+  maxPriceCents: number;
+}
+
+export interface CreateEventRequest {
+  name: string;
+  venue: string;
+  category: string;
+  description: string;
+  organizer: string;
+  rows: number;
+  cols: number;
+  maxSeatsPerUser: number;
+  vipPriceCents: number;
+  goldPriceCents: number;
+  silverPriceCents: number;
+  status: string;
 }
 
 export interface SeatView {
@@ -121,4 +162,61 @@ export interface SimulationResult {
   p99LatencyMs: number;
   notes: string[];
   completedAt: string;
+}
+
+export interface OutboxEventView {
+  id: number;
+  eventType: string;
+  aggregateType: string;
+  aggregateId: string;
+  status: 'PENDING' | 'PUBLISHED' | 'FAILED';
+  attempts: number;
+  maxAttempts: number;
+  lastError: string | null;
+  payload: string;
+  createdAt: string;
+  publishedAt: string | null;
+}
+
+export interface PaymentLedgerView {
+  id: string;
+  reservationId: string;
+  eventId: string;
+  seatCode: string;
+  userId: string;
+  providerPaymentId: string;
+  amountCents: number;
+  status: 'SUCCEEDED' | 'FAILED' | 'REFUND_REQUIRED' | 'REFUNDED';
+  failureReason: string | null;
+  createdAt: string;
+}
+
+export interface IdempotencyLedgerView {
+  scope: string;
+  idempotencyKey: string;
+  requestHashPrefix: string;
+  status: 'IN_PROGRESS' | 'COMPLETED';
+  responseStatus: number | null;
+  createdAt: string;
+}
+
+export interface SystemHealthSnapshot {
+  postgresVersion: string;
+  redisUp: boolean;
+  redisPingMs: number;
+  hikariActive: number;
+  hikariIdle: number;
+  hikariPending: number;
+  hikariMax: number;
+  heapUsedMb: number;
+  heapMaxMb: number;
+  totalReservations: number;
+  totalPayments: number;
+  totalTickets: number;
+  pendingOutbox: number;
+  failedOutbox: number;
+  idempotencyEntries: number;
+  javaVersion: string;
+  virtualThreadsEnabled: boolean;
+  timestamp: string;
 }

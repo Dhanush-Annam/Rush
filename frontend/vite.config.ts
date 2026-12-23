@@ -3,6 +3,17 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom'],
+          recharts: ['recharts'],
+          icons: ['lucide-react', 'qrcode.react'],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {
