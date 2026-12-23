@@ -40,6 +40,70 @@ services:
       retries: 10
     restart: unless-stopped
 
+  backend:
+    profiles: ["full"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: rush-backend
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-rush}
+      POSTGRES_USER: ${POSTGRES_USER:-rush}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rush_dev_password}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RUSH_ADMISSION_SECRET: ${RUSH_ADMISSION_SECRET:-change-me-to-a-long-random-256-bit-secret}
+      RUSH_HOLD_STRATEGY: ${RUSH_HOLD_STRATEGY:-POSTGRES_CONDITIONAL}
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    profiles: ["full"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: rush-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  prometheus:
+    profiles: ["full"]
+    image: prom/prometheus:v3.2.1
+    container_name: rush-prometheus
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["full"]
+    image: grafana/grafana:11.6.0
+    container_name: rush-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:
