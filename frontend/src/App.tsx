@@ -30,6 +30,7 @@ export function App() {
   const [selectedEventId, setSelectedEventId] = useState('');
   const [seats, setSeats] = useState<SeatView[]>([]);
   const [metrics, setMetrics] = useState<EventMetricsSnapshot | null>(null);
+  const [liveFeed, setLiveFeed] = useState<{ id: number; seatId: string; status: string; ts: string }[]>([]);
   const [sseConnected, setSseConnected] = useState(false);
   const [user, setUser] = useState<UserView | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -45,7 +46,14 @@ export function App() {
   const loadEvents = useCallback(async () => {
     const list = await api.listEvents();
     setEvents(list);
-    setSelectedEventId((prev) => (prev && list.some((e) => e.id === prev) ? prev : list[0]?.id || ''));
+    setSelectedEventId((prev) => {
+      if (prev && list.some((e) => e.id === prev)) return prev;
+      const flagship =
+        list.find((e) => e.slug === 'city-lights-live') ??
+        list.find((e) => e.status === 'LIVE') ??
+        list[0];
+      return flagship?.id || '';
+    });
   }, []);
 
   const loadEventData = useCallback(async (eventId: string) => {
@@ -81,6 +89,9 @@ export function App() {
               ? { ...s, status: data.status, heldUntil: data.heldUntil ?? null }
               : s,
           ),
+        );
+        setLiveFeed((prev) =>
+          [{ id: Date.now() + Math.random(), seatId: data.seatId, status: data.status, ts: new Date().toLocaleTimeString('en-IN') }, ...prev].slice(0, 8),
         );
         api.getMetrics(selectedEventId).then(setMetrics).catch(() => {});
       } catch {
@@ -232,9 +243,13 @@ export function App() {
           <VenueBookingView
             events={events}
             selectedEventId={selectedEventId}
-            onSelectEvent={setSelectedEventId}
+            onSelectEvent={(id) => {
+              setLiveFeed([]);
+              setSelectedEventId(id);
+            }}
             seats={seats}
             metrics={metrics}
+            liveFeed={liveFeed}
             activeUserId={activeUserId}
             onRefresh={handleRefresh}
             onBackToCatalog={() => setView('events')}

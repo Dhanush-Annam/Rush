@@ -24,11 +24,14 @@ interface Props {
   onSelectEvent: (id: string) => void;
   seats: SeatView[];
   metrics: EventMetricsSnapshot | null;
+  liveFeed: { id: number; seatId: string; status: string; ts: string }[];
   activeUserId: string;
   onRefresh: () => void;
   onBackToCatalog: () => void;
   onOpenTickets: () => void;
 }
+
+const PREMIUM_TIERS = new Set(['VIP', 'FRONT PIT', 'CLUB LOUNGE', 'FRONT ROW', 'EXECUTIVE']);
 
 export function VenueBookingView({
   events,
@@ -36,6 +39,7 @@ export function VenueBookingView({
   onSelectEvent,
   seats,
   metrics,
+  liveFeed,
   activeUserId,
   onRefresh,
   onBackToCatalog,
@@ -84,6 +88,17 @@ export function VenueBookingView({
       priceCents: val.priceCents,
       rows: Array.from(val.rows.entries()).sort(([a], [b]) => a.localeCompare(b)),
     }));
+  }, [seats]);
+
+  const hasPremiumTier = useMemo(
+    () => seats.some((s) => PREMIUM_TIERS.has(s.section)),
+    [seats],
+  );
+
+  const seatCodeById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of seats) map.set(s.id, s.seatCode);
+    return map;
   }, [seats]);
 
   const secondsLeft = activeHold
@@ -232,7 +247,9 @@ export function VenueBookingView({
           <h1 className="page-title">{selectedEvent?.name ?? 'Select event'}</h1>
           <p className="page-desc">
             {selectedEvent?.venue ?? ''}
-            {selectedEvent ? ` · Max ${selectedEvent.maxSeatsPerUser} seats per account` : ''}
+            {selectedEvent
+              ? ` · Max ${selectedEvent.maxSeatsPerUser} ${selectedEvent.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per account`
+              : ''}
           </p>
         </div>
 
@@ -243,7 +260,7 @@ export function VenueBookingView({
               setActiveHold(null);
               onSelectEvent(e.target.value);
             }}
-            style={{ maxWidth: 230 }}
+            style={{ width: 270, maxWidth: '100%' }}
           >
             {events.map((ev) => (
               <option key={ev.id} value={ev.id}>
@@ -337,7 +354,11 @@ export function VenueBookingView({
                           <span key={s.id} style={{ display: 'inline-flex' }}>
                             {idx === mid && rowSeats.length >= 8 && <span className="aisle" />}
                             <button
-                              className={`seat-btn ${isMine ? 'mine' : `${s.status} tier-${s.section.replace(/\s+/g, '-')}`}`}
+                              className={`seat-btn ${
+                                isMine
+                                  ? 'mine'
+                                  : `${s.status}${PREMIUM_TIERS.has(s.section) ? ' tier-VIP' : ''}`
+                              }`}
                               disabled={busy || (!isMine && s.status !== 'AVAILABLE')}
                               onClick={() => handleHoldSeat(s)}
                               title={`${s.seatCode} · ${s.section} · ${formatMoney(s.priceCents)} · v${s.version} · ${s.status}`}
@@ -356,10 +377,12 @@ export function VenueBookingView({
           </div>
 
           <div className="legend">
-            <span className="legend-item">
-              <span className="legend-box" style={{ background: 'rgba(229,169,60,0.16)', border: '1px solid rgba(229,169,60,0.45)' }} />
-              VIP tier
-            </span>
+            {hasPremiumTier && (
+              <span className="legend-item">
+                <span className="legend-box" style={{ background: 'rgba(229,169,60,0.16)', border: '1px solid rgba(229,169,60,0.45)' }} />
+                Premium tier
+              </span>
+            )}
             <span className="legend-item">
               <span className="legend-box" style={{ background: 'var(--ok-soft)', border: '1px solid var(--ok-border)' }} />
               Available
@@ -500,6 +523,28 @@ export function VenueBookingView({
             {queueStatus?.admissionToken && (
               <div className="code-block">
                 hmac={queueStatus.admissionToken.slice(0, 48)}...
+              </div>
+            )}
+          </div>
+
+          <div className="panel panel-tight">
+            <div className="panel-head" style={{ marginBottom: 10 }}>
+              <h3>Live seat stream</h3>
+              <span className="pill ok">SSE</span>
+            </div>
+            {liveFeed.length === 0 ? (
+              <div className="subtle">Waiting for real-time hold, release, or booking events...</div>
+            ) : (
+              <div className="activity-feed">
+                {liveFeed.map((item) => (
+                  <div className="activity-row" key={item.id}>
+                    <span>Seat {seatCodeById.get(item.seatId) ?? item.seatId.slice(0, 6)}</span>
+                    <span className={`pill ${item.status === 'BOOKED' ? 'ok' : item.status === 'HELD' ? 'warn' : ''}`} style={{ height: 18, fontSize: 10 }}>
+                      {item.status}
+                    </span>
+                    <span className="subtle">{item.ts}</span>
+                  </div>
+                ))}
               </div>
             )}
           </div>

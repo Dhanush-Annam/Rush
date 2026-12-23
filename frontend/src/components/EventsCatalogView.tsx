@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, Calendar, MapPin, Search, ShieldCheck, Users } from 'lucide-react';
 import { formatDateShort, formatMoney } from '../api';
 import type { EventSummary } from '../types';
+import { EventArtwork } from './EventArtwork';
 
 interface Props {
   events: EventSummary[];
@@ -10,6 +11,17 @@ interface Props {
 }
 
 const CATEGORIES = ['ALL', 'CONCERT', 'FESTIVAL', 'SPORTS', 'WORKSHOP'];
+
+function statusPillClass(status: string): string {
+  if (status === 'LIVE') return 'ok';
+  if (status === 'SCHEDULED') return 'warn';
+  if (status === 'SOLD_OUT') return 'bad';
+  return '';
+}
+
+function statusLabel(status: string): string {
+  return status.replace('_', ' ');
+}
 
 export function EventsCatalogView({ events, onOpenEvent, onOpenChaos }: Props) {
   const [category, setCategory] = useState('ALL');
@@ -62,16 +74,19 @@ export function EventsCatalogView({ events, onOpenEvent, onOpenChaos }: Props) {
 
       {featured && (
         <section className="spotlight">
-          <div>
+          <div className="spotlight-body">
             <div className="row">
               <span className="pill accent">Featured drop</span>
               <span className="pill">{featured.category}</span>
-              <span className={`pill ${featured.status === 'LIVE' ? 'ok' : 'warn'}`}>
-                {featured.status}
+              <span className={`pill ${statusPillClass(featured.status)}`}>
+                {statusLabel(featured.status)}
               </span>
             </div>
             <h2 className="spotlight-title">{featured.name}</h2>
-            <p className="spotlight-desc">{featured.description || 'Limited-release ticket drop with PostgreSQL fencing and Redis admission control.'}</p>
+            <p className="spotlight-desc">
+              {featured.description ||
+                'Limited-release ticket drop with PostgreSQL fencing and Redis admission control.'}
+            </p>
             <div className="spotlight-meta">
               <span>
                 <MapPin size={14} strokeWidth={1.5} />
@@ -83,7 +98,7 @@ export function EventsCatalogView({ events, onOpenEvent, onOpenChaos }: Props) {
               </span>
               <span>
                 <Users size={14} strokeWidth={1.5} />
-                Max {featured.maxSeatsPerUser} seats/user
+                Max {featured.maxSeatsPerUser} {featured.maxSeatsPerUser === 1 ? 'seat' : 'seats'}/user
               </span>
             </div>
             <div className="row">
@@ -98,11 +113,18 @@ export function EventsCatalogView({ events, onOpenEvent, onOpenChaos }: Props) {
           </div>
 
           <div className="spotlight-stats">
+            <EventArtwork category={featured.category} compact />
             <div>
-              <div className="subtle">Available inventory</div>
-              <div className="kpi-value ok mono" style={{ marginTop: 4 }}>
+              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                <span className="subtle">Available inventory</span>
+                <span className="pill">
+                  <ShieldCheck size={11} strokeWidth={1.6} />
+                  0-oversell lock
+                </span>
+              </div>
+              <div className="kpi-value ok mono">
                 {featured.availableSeats}
-                <span className="muted" style={{ fontSize: 14 }}> / {featured.totalSeats}</span>
+                <span className="muted" style={{ fontSize: 13 }}> / {featured.totalSeats}</span>
               </div>
               <div className="progress-track" style={{ marginTop: 8 }}>
                 <div
@@ -113,23 +135,19 @@ export function EventsCatalogView({ events, onOpenEvent, onOpenChaos }: Props) {
                       ? 'warn'
                       : ''
                   }`}
-                  style={{ width: `${Math.round((featured.availableSeats / Math.max(1, featured.totalSeats)) * 100)}%` }}
+                  style={{
+                    width: `${Math.round((featured.availableSeats / Math.max(1, featured.totalSeats)) * 100)}%`,
+                  }}
                 />
               </div>
             </div>
-            <div className="row" style={{ justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-              <div>
-                <div className="subtle">Price band</div>
-                <div className="mono" style={{ fontSize: 13, fontWeight: 500 }}>
-                  {formatMoney(featured.minPriceCents, featured.currency)}
-                  {featured.maxPriceCents !== featured.minPriceCents
-                    ? ` – ${formatMoney(featured.maxPriceCents, featured.currency)}`
-                    : ''}
-                </div>
-              </div>
-              <span className="pill">
-                <ShieldCheck size={12} strokeWidth={1.6} />
-                0-oversell lock
+            <div className="row" style={{ justifyContent: 'space-between', paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <span className="subtle">Price band</span>
+              <span className="mono" style={{ fontSize: 13, fontWeight: 500 }}>
+                {formatMoney(featured.minPriceCents, featured.currency)}
+                {featured.maxPriceCents !== featured.minPriceCents
+                  ? ` – ${formatMoney(featured.maxPriceCents, featured.currency)}`
+                  : ''}
               </span>
             </div>
           </div>
@@ -168,56 +186,63 @@ export function EventsCatalogView({ events, onOpenEvent, onOpenChaos }: Props) {
       <div className="event-grid">
         {filtered.map((ev) => {
           const pct = Math.round((ev.availableSeats / Math.max(1, ev.totalSeats)) * 100);
+          const soldOut = ev.status === 'SOLD_OUT';
           return (
             <article className="event-card" key={ev.id}>
-              <div className="event-card-top">
-                <span className="pill">{ev.category}</span>
-                <span className={`pill ${ev.status === 'LIVE' ? 'ok' : ev.status === 'SCHEDULED' ? 'warn' : ''}`}>
-                  {ev.status}
-                </span>
-              </div>
-
-              <div>
-                <h3>{ev.name}</h3>
-                <div className="subtle" style={{ marginTop: 2 }}>{ev.organizer}</div>
-              </div>
-
-              <div className="event-card-meta">
-                <span>
-                  <MapPin size={13} strokeWidth={1.5} />
-                  {ev.venue}
-                </span>
-                <span>
-                  <Calendar size={13} strokeWidth={1.5} />
-                  {formatDateShort(ev.startsAt)}
-                </span>
-              </div>
-
-              <div>
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span className="subtle">Remaining seats</span>
-                  <span className="mono" style={{ fontSize: 12 }}>
-                    {ev.availableSeats} / {ev.totalSeats}
+              <EventArtwork category={ev.category} compact />
+              <div className="event-card-body">
+                <div className="event-card-top">
+                  <span className="pill">{ev.category}</span>
+                  <span className={`pill ${statusPillClass(ev.status)}`}>
+                    {statusLabel(ev.status)}
                   </span>
                 </div>
-                <div className="progress-track">
-                  <div
-                    className={`progress-fill ${pct < 20 ? 'bad' : pct < 50 ? 'warn' : ''}`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
 
-              <div className="event-card-foot">
                 <div>
-                  <div className="subtle">From</div>
-                  <div className="mono" style={{ fontSize: 14, fontWeight: 500 }}>
-                    {formatMoney(ev.minPriceCents, ev.currency)}
+                  <h3>{ev.name}</h3>
+                  <div className="subtle" style={{ marginTop: 2 }}>{ev.organizer}</div>
+                </div>
+
+                <div className="event-card-meta">
+                  <span>
+                    <MapPin size={13} strokeWidth={1.5} />
+                    {ev.venue}
+                  </span>
+                  <span>
+                    <Calendar size={13} strokeWidth={1.5} />
+                    {formatDateShort(ev.startsAt)}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                    <span className="subtle">Remaining seats</span>
+                    <span className="mono" style={{ fontSize: 12 }}>
+                      {ev.availableSeats} / {ev.totalSeats}
+                    </span>
+                  </div>
+                  <div className="progress-track">
+                    <div
+                      className={`progress-fill ${pct < 20 ? 'bad' : pct < 50 ? 'warn' : ''}`}
+                      style={{ width: `${pct}%` }}
+                    />
                   </div>
                 </div>
-                <button className="btn btn-sm btn-primary" onClick={() => onOpenEvent(ev.id)}>
-                  Select seats
-                </button>
+
+                <div className="event-card-foot">
+                  <div>
+                    <div className="subtle">From</div>
+                    <div className="mono" style={{ fontSize: 14, fontWeight: 500 }}>
+                      {formatMoney(ev.minPriceCents, ev.currency)}
+                    </div>
+                  </div>
+                  <button
+                    className={`btn btn-sm ${soldOut ? '' : 'btn-primary'}`}
+                    onClick={() => onOpenEvent(ev.id)}
+                  >
+                    {soldOut ? 'View chart' : 'Select seats'}
+                  </button>
+                </div>
               </div>
             </article>
           );

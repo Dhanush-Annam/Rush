@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Database, Play, RefreshCw, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Database, Play, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { api, formatMoney, formatTimeShort } from '../api';
 import type {
   IdempotencyLedgerView,
@@ -9,10 +9,14 @@ import type {
 } from '../types';
 
 type SubTab = 'outbox' | 'payments' | 'idempotency';
+const PAGE_SIZE = 12;
 
 export function OpsLedgerView() {
   const [subtab, setSubtab] = useState<SubTab>('outbox');
   const [outboxFilter, setOutboxFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
   const [health, setHealth] = useState<SystemHealthSnapshot | null>(null);
   const [outbox, setOutbox] = useState<OutboxEventView[]>([]);
   const [payments, setPayments] = useState<PaymentLedgerView[]>([]);
@@ -25,9 +29,9 @@ export function OpsLedgerView() {
     try {
       const [h, ob, p, ik] = await Promise.all([
         api.systemHealth(),
-        api.listOutbox(outboxFilter, 60),
-        api.listPayments(undefined, 60),
-        api.listIdempotency(60),
+        api.listOutbox(outboxFilter, 120),
+        api.listPayments(undefined, 120),
+        api.listIdempotency(120),
       ]);
       setHealth(h);
       setOutbox(ob);
@@ -41,6 +45,64 @@ export function OpsLedgerView() {
   useEffect(() => {
     refresh().catch(() => {});
   }, [outboxFilter]);
+
+  useEffect(() => {
+    setPage(0);
+    setExpandedId(null);
+  }, [subtab, outboxFilter, search]);
+
+  const q = search.trim().toLowerCase();
+
+  const filteredOutbox = useMemo(
+    () =>
+      !q
+        ? outbox
+        : outbox.filter(
+            (ev) =>
+              ev.eventType.toLowerCase().includes(q) ||
+              ev.aggregateId.toLowerCase().includes(q) ||
+              String(ev.id).includes(q),
+          ),
+    [outbox, q],
+  );
+
+  const filteredPayments = useMemo(
+    () =>
+      !q
+        ? payments
+        : payments.filter(
+            (p) =>
+              p.providerPaymentId.toLowerCase().includes(q) ||
+              p.userId.toLowerCase().includes(q) ||
+              p.seatCode.toLowerCase().includes(q),
+          ),
+    [payments, q],
+  );
+
+  const filteredIdem = useMemo(
+    () =>
+      !q
+        ? idempotency
+        : idempotency.filter(
+            (k) =>
+              k.idempotencyKey.toLowerCase().includes(q) ||
+              k.scope.toLowerCase().includes(q) ||
+              k.requestHashPrefix.toLowerCase().includes(q),
+          ),
+    [idempotency, q],
+  );
+
+  const activeTotal =
+    subtab === 'outbox'
+      ? filteredOutbox.length
+      : subtab === 'payments'
+      ? filteredPayments.length
+      : filteredIdem.length;
+  const pageCount = Math.max(1, Math.ceil(activeTotal / PAGE_SIZE));
+  const sliceStart = page * PAGE_SIZE;
+  const pagedOutbox = filteredOutbox.slice(sliceStart, sliceStart + PAGE_SIZE);
+  const pagedPayments = filteredPayments.slice(sliceStart, sliceStart + PAGE_SIZE);
+  const pagedIdem = filteredIdem.slice(sliceStart, sliceStart + PAGE_SIZE);
 
   async function handleDrain() {
     const res = await api.drainOutbox();
@@ -63,7 +125,7 @@ export function OpsLedgerView() {
         <div>
           <h1 className="page-title">Ops &amp; ledger inspector</h1>
           <p className="page-desc">
-            Inspect live PostgreSQL transactional outbox rows, payment ledger states, idempotency fingerprints, and connection pool saturation
+            Inspect transactional outbox rows, payment states, idempotency fingerprints, and connection pool health
           </p>
         </div>
         <div className="header-actions">
@@ -102,7 +164,7 @@ export function OpsLedgerView() {
             <div className="progress-track" style={{ marginTop: 6 }}>
               <div
                 className={`progress-fill ${poolPct > 80 ? 'bad' : poolPct > 50 ? 'warn' : ''}`}
-                style={{ width: `${poolPct}%` }}
+                style={{ width: `${Math.max(poolPct, 4)}%` }}
               />
             </div>
           </div>
@@ -114,7 +176,7 @@ export function OpsLedgerView() {
             <div className="progress-track" style={{ marginTop: 6 }}>
               <div
                 className={`progress-fill ${heapPct > 80 ? 'bad' : heapPct > 60 ? 'warn' : ''}`}
-                style={{ width: `${heapPct}%` }}
+                style={{ width: `${Math.max(heapPct, 4)}%` }}
               />
             </div>
           </div>
@@ -133,27 +195,43 @@ export function OpsLedgerView() {
         </div>
       )}
 
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-        <div className="subtabs">
+      <div className="filter-bar">
+        <div className="subtabs" style={{ marginBottom: 0 }}>
           <button className={`subtab ${subtab === 'outbox' ? 'active' : ''}`} onClick={() => setSubtab('outbox')}>
-            Outbox events ({outbox.length})
+            Outbox ({filteredOutbox.length})
           </button>
           <button className={`subtab ${subtab === 'payments' ? 'active' : ''}`} onClick={() => setSubtab('payments')}>
-            Payments ledger ({payments.length})
+            Payments ({filteredPayments.length})
           </button>
           <button className={`subtab ${subtab === 'idempotency' ? 'active' : ''}`} onClick={() => setSubtab('idempotency')}>
-            Idempotency keys ({idempotency.length})
+            Idempotency ({filteredIdem.length})
           </button>
         </div>
 
-        {subtab === 'outbox' && (
-          <select value={outboxFilter} onChange={(e) => setOutboxFilter(e.target.value)}>
-            <option value="ALL">All statuses</option>
-            <option value="PENDING">PENDING</option>
-            <option value="PUBLISHED">PUBLISHED</option>
-            <option value="FAILED">FAILED</option>
-          </select>
-        )}
+        <div className="row">
+          <div style={{ position: 'relative', width: 230 }}>
+            <Search
+              size={14}
+              strokeWidth={1.5}
+              style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-3)' }}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter rows..."
+              style={{ width: '100%', paddingLeft: 32 }}
+            />
+          </div>
+          {subtab === 'outbox' && (
+            <select value={outboxFilter} onChange={(e) => setOutboxFilter(e.target.value)}>
+              <option value="ALL">All statuses</option>
+              <option value="PENDING">PENDING</option>
+              <option value="PUBLISHED">PUBLISHED</option>
+              <option value="FAILED">FAILED</option>
+            </select>
+          )}
+        </div>
       </div>
 
       <div className="panel">
@@ -172,7 +250,7 @@ export function OpsLedgerView() {
                 </tr>
               </thead>
               <tbody className="mono">
-                {outbox.length === 0 ? (
+                {pagedOutbox.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 24 }}>
                       <Database size={16} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 6 }} />
@@ -180,28 +258,53 @@ export function OpsLedgerView() {
                     </td>
                   </tr>
                 ) : (
-                  outbox.map((ev) => (
-                    <tr key={ev.id}>
-                      <td>#{ev.id}</td>
-                      <td>{ev.eventType}</td>
-                      <td>
-                        <span className={`pill ${ev.status === 'PUBLISHED' ? 'ok' : ev.status === 'FAILED' ? 'bad' : 'warn'}`}>
-                          {ev.status}
-                        </span>
-                      </td>
-                      <td className="num">{ev.attempts}/{ev.maxAttempts}</td>
-                      <td>{ev.aggregateId.slice(0, 8)}</td>
-                      <td>{formatTimeShort(ev.publishedAt)}</td>
-                      <td>
-                        {ev.status !== 'PUBLISHED' && (
-                          <button className="btn btn-sm" onClick={() => handleReplay(ev.id)}>
-                            <RotateCcw size={12} strokeWidth={1.6} />
-                            Replay
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                  pagedOutbox.flatMap((ev) => {
+                    const isOpen = expandedId === ev.id;
+                    const rows = [
+                      <tr key={ev.id} onClick={() => setExpandedId(isOpen ? null : ev.id)} style={{ cursor: 'pointer' }}>
+                        <td>#{ev.id}</td>
+                        <td>{ev.eventType}</td>
+                        <td>
+                          <span className={`pill ${ev.status === 'PUBLISHED' ? 'ok' : ev.status === 'FAILED' ? 'bad' : 'warn'}`}>
+                            {ev.status}
+                          </span>
+                        </td>
+                        <td className="num">{ev.attempts}/{ev.maxAttempts}</td>
+                        <td>{ev.aggregateId.slice(0, 8)}</td>
+                        <td>{formatTimeShort(ev.publishedAt)}</td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          {ev.status !== 'PUBLISHED' ? (
+                            <button className="btn btn-sm" onClick={() => handleReplay(ev.id)}>
+                              <RotateCcw size={12} strokeWidth={1.6} />
+                              Replay
+                            </button>
+                          ) : (
+                            <button className="btn btn-sm" onClick={() => setExpandedId(isOpen ? null : ev.id)}>
+                              {isOpen ? 'Hide' : 'Payload'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>,
+                    ];
+                    if (isOpen) {
+                      rows.push(
+                        <tr key={`${ev.id}-payload`}>
+                          <td colSpan={7} style={{ whiteSpace: 'normal', background: 'var(--bg)' }}>
+                            <div className="code-block" style={{ whiteSpace: 'pre-wrap' }}>
+                              {(() => {
+                                try {
+                                  return JSON.stringify(JSON.parse(ev.payload), null, 2);
+                                } catch {
+                                  return ev.payload;
+                                }
+                              })()}
+                            </div>
+                          </td>
+                        </tr>,
+                      );
+                    }
+                    return rows;
+                  })
                 )}
               </tbody>
             </table>
@@ -223,7 +326,7 @@ export function OpsLedgerView() {
                 </tr>
               </thead>
               <tbody className="mono">
-                {payments.map((p) => (
+                {pagedPayments.map((p) => (
                   <tr key={p.id}>
                     <td>{p.providerPaymentId.slice(0, 18)}</td>
                     <td>{p.userId}</td>
@@ -257,7 +360,7 @@ export function OpsLedgerView() {
                 </tr>
               </thead>
               <tbody className="mono">
-                {idempotency.map((k) => (
+                {pagedIdem.map((k) => (
                   <tr key={`${k.scope}:${k.idempotencyKey}`}>
                     <td>{k.scope}</td>
                     <td>{k.idempotencyKey.slice(0, 26)}</td>
@@ -275,6 +378,25 @@ export function OpsLedgerView() {
             </table>
           </div>
         )}
+
+        <div className="pagination-bar">
+          <span className="mono">
+            Showing {activeTotal === 0 ? 0 : sliceStart + 1}–{Math.min(sliceStart + PAGE_SIZE, activeTotal)} of {activeTotal}
+          </span>
+          <div className="row">
+            <button className="btn btn-sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+              <ChevronLeft size={14} strokeWidth={1.6} />
+              Prev
+            </button>
+            <span className="mono">
+              {page + 1} / {pageCount}
+            </span>
+            <button className="btn btn-sm" disabled={page + 1 >= pageCount} onClick={() => setPage((p) => p + 1)}>
+              Next
+              <ChevronRight size={14} strokeWidth={1.6} />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

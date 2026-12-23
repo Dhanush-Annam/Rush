@@ -53,9 +53,22 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
     }
   }
 
+  const eventNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of events) m.set(e.id, e.name);
+    return m;
+  }, [events]);
+
   useEffect(() => {
     loadHistory().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const arena = events.find((e) => e.slug === 'rush-arena-100');
+    if (arena && selectedEventId && events.find((e) => e.id === selectedEventId)?.slug === 'city-lights-live') {
+      // Keep user's explicit selection intact once changed; no forced override.
+    }
+  }, [events, selectedEventId]);
 
   const chartData = useMemo(() => {
     return history
@@ -221,7 +234,17 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
       </div>
 
       {latest && (
-        <div className="kpi-grid">
+        <>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+            <span className="muted">
+              Latest run: <strong style={{ color: 'var(--text-1)' }}>{eventNameById.get(latest.eventId) ?? 'Event'}</strong> ·{' '}
+              <span className="mono">{latest.scenario}</span> · <span className="mono">{STRATEGY_SHORT[latest.strategy]}</span> ({latest.virtualUsers} VUs)
+            </span>
+            <span className={`pill ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
+              {latest.oversoldSeats === 0 ? 'Invariant held · 0 oversold' : `${latest.oversoldSeats} oversold`}
+            </span>
+          </div>
+          <div className="kpi-grid">
           <div className="kpi">
             <div className="kpi-label">Oversold invariant</div>
             <div className={`kpi-value ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
@@ -257,6 +280,7 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
             <div className="kpi-sub">{latest.confirmedBookings} confirmed</div>
           </div>
         </div>
+        </>
       )}
 
       {chartData.length > 0 && (

@@ -547,17 +547,40 @@ select:focus {
   margin-top: 6px;
 }
 
+/* ---------- Event Artwork ---------- */
+.artwork {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.artwork.compact {
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.artwork-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /* ---------- Events Catalog ---------- */
 .spotlight {
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
-  padding: 24px 28px;
+  overflow: hidden;
   margin-bottom: 24px;
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr);
-  gap: 24px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  align-items: stretch;
+}
+
+.spotlight-body {
+  padding: 24px 28px;
 }
 
 .spotlight-title {
@@ -572,7 +595,7 @@ select:focus {
   margin: 0 0 18px;
   color: var(--text-2);
   font-size: 13px;
-  max-width: 600px;
+  max-width: 580px;
 }
 
 .spotlight-meta {
@@ -592,10 +615,12 @@ select:focus {
 
 .spotlight-stats {
   border-left: 1px solid var(--border);
-  padding-left: 24px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 14px;
+  background: var(--surface-raised);
 }
 
 .filter-bar {
@@ -639,24 +664,31 @@ select:focus {
 
 .event-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .event-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 18px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   transition: border-color 120ms, background 120ms;
 }
 
 .event-card:hover {
   border-color: var(--border-strong);
   background: var(--surface-raised);
+}
+
+.event-card-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
 }
 
 .event-card-top {
@@ -671,6 +703,7 @@ select:focus {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.015em;
+  line-height: 1.3;
 }
 
 .event-card-meta {
@@ -717,6 +750,49 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.activity-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 1180px) {
+  .event-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .event-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---------- Venue Seating Map ---------- */

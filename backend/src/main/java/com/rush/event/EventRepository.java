@@ -216,6 +216,13 @@ public class EventRepository {
     }
 
     private EventSummary mapSummary(ResultSet rs) throws SQLException {
+        int available = rs.getInt("available_seats");
+        int held = rs.getInt("held_seats");
+        String rawStatus = rs.getString("status");
+        String effectiveStatus = ("LIVE".equals(rawStatus) && available == 0 && held == 0)
+                ? "SOLD_OUT"
+                : rawStatus;
+
         return new EventSummary(
                 rs.getObject("id", UUID.class),
                 rs.getString("slug"),
@@ -224,13 +231,13 @@ public class EventRepository {
                 rs.getString("category"),
                 rs.getString("description"),
                 rs.getString("organizer"),
-                rs.getString("status"),
+                effectiveStatus,
                 rs.getString("currency"),
                 toInstant(rs.getTimestamp("starts_at")),
                 toInstant(rs.getTimestamp("sale_starts_at")),
                 rs.getInt("total_seats"),
-                rs.getInt("available_seats"),
-                rs.getInt("held_seats"),
+                available,
+                held,
                 rs.getInt("booked_seats"),
                 rs.getInt("max_seats_per_user"),
                 rs.getInt("min_price_cents"),
