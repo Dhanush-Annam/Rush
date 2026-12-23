@@ -79,9 +79,18 @@ public class SimulationService {
             throw ApiException.notFound("EVENT_NOT_FOUND", "Event not found: " + eventId);
         }
 
+        // Delete only idempotency keys belonging to THIS event's reservations/payments (never wipe other events).
+        jdbc.update("""
+                DELETE FROM idempotency_keys
+                WHERE idempotency_key IN (
+                    SELECT p.provider_payment_id
+                    FROM payments p
+                    JOIN reservations r ON r.id = p.reservation_id
+                    WHERE r.event_id = ?
+                )
+                """, eventId);
         jdbc.update("DELETE FROM outbox_events WHERE aggregate_id IN (SELECT id FROM reservations WHERE event_id = ?)", eventId);
         jdbc.update("DELETE FROM outbox_events WHERE aggregate_id IN (SELECT p.id FROM payments p JOIN reservations r ON r.id = p.reservation_id WHERE r.event_id = ?)", eventId);
-        jdbc.update("DELETE FROM idempotency_keys");
         jdbc.update("DELETE FROM tickets WHERE event_id = ?", eventId);
         jdbc.update("DELETE FROM payments WHERE reservation_id IN (SELECT id FROM reservations WHERE event_id = ?)", eventId);
         jdbc.update("DELETE FROM reservations WHERE event_id = ?", eventId);
