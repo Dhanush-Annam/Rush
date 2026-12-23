@@ -18,7 +18,9 @@ import com.rush.stream.EventStreamHub;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +49,7 @@ public class SimulationService {
     private final WaitingRoomService waitingRoomService;
     private final EventStreamHub eventStreamHub;
     private final RushProperties properties;
+    private final ObjectMapper objectMapper;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     public SimulationService(JdbcTemplate jdbc,
@@ -56,7 +59,8 @@ public class SimulationService {
                              OutboxWorker outboxWorker,
                              WaitingRoomService waitingRoomService,
                              EventStreamHub eventStreamHub,
-                             RushProperties properties) {
+                             RushProperties properties,
+                             ObjectMapper objectMapper) {
         this.jdbc = jdbc;
         this.redis = redis;
         this.reservationService = reservationService;
@@ -65,6 +69,7 @@ public class SimulationService {
         this.waitingRoomService = waitingRoomService;
         this.eventStreamHub = eventStreamHub;
         this.properties = properties;
+        this.objectMapper = objectMapper;
     }
 
     public void resetEvent(UUID eventId) {
@@ -278,7 +283,7 @@ public class SimulationService {
 
         eventStreamHub.publishEventRefresh(eventId, "simulation-complete");
 
-        return new SimulationResult(
+        SimulationResult result = new SimulationResult(
                 UUID.randomUUID(),
                 eventId,
                 scenario,
@@ -302,6 +307,72 @@ public class SimulationService {
                 notes,
                 Instant.now()
         );
+        persistResult(result);
+        return result;
+    }
+
+    public List<SimulationResult> listHistory(int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 100);
+        return jdbc.query("""
+                SELECT id, event_id, scenario, strategy, virtual_users, total_requests,
+                       successful_holds, rejected_holds, confirmed_bookings, failed_payments,
+                       refund_required_payments, duplicate_replays, simulated_crashes_recovered,
+                       tickets_issued, oversold_seats, duration_ms, requests_per_second,
+                       p50_latency_ms, p95_latency_ms, p99_latency_ms, notes::text AS notes, completed_at
+                FROM simulation_runs
+                ORDER BY completed_at DESC
+                LIMIT ?
+                """, (rs, i) -> {
+            List<String> notes;
+            try {
+                String[] arr = objectMapper.readValue(rs.getString("notes"), String[].class);
+                notes = arr == null ? List.of() : List.of(arr);
+            } catch (Exception ex) {
+                notes = List.of();
+            }
+            return new SimulationResult(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("event_id", UUID.class),
+                    ScenarioType.valueOf(rs.getString("scenario")),
+                    HoldStrategy.valueOf(rs.getString("strategy")),
+                    rs.getInt("virtual_users"),
+                    rs.getInt("total_requests"),
+                    rs.getInt("successful_holds"),
+                    rs.getInt("rejected_holds"),
+                    rs.getInt("confirmed_bookings"),
+                    rs.getInt("failed_payments"),
+                    rs.getInt("refund_required_payments"),
+                    rs.getInt("duplicate_replays"),
+                    rs.getInt("simulated_crashes_recovered"),
+                    rs.getInt("tickets_issued"),
+                    rs.getInt("oversold_seats"),
+                    rs.getDouble("duration_ms"),
+                    rs.getDouble("requests_per_second"),
+                    rs.getDouble("p50_latency_ms"),
+                    rs.getDouble("p95_latency_ms"),
+                    rs.getDouble("p99_latency_ms"),
+                    notes,
+                    rs.getTimestamp("completed_at").toInstant()
+            );
+        }, safeLimit);
+    }
+
+    private void persistResult(SimulationResult r) {
+        String notesJson = objectMapper.writeValueAsString(r.notes());
+        jdbc.update("""
+                INSERT INTO simulation_runs (
+                    id, event_id, scenario, strategy, virtual_users, total_requests,
+                    successful_holds, rejected_holds, confirmed_bookings, failed_payments,
+                    refund_required_payments, duplicate_replays, simulated_crashes_recovered,
+                    tickets_issued, oversold_seats, duration_ms, requests_per_second,
+                    p50_latency_ms, p95_latency_ms, p99_latency_ms, notes, completed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?)
+                """,
+                r.runId(), r.eventId(), r.scenario().name(), r.strategy().name(), r.virtualUsers(), r.totalRequests(),
+                r.successfulHolds(), r.rejectedHolds(), r.confirmedBookings(), r.failedPayments(),
+                r.refundRequiredPayments(), r.duplicateReplays(), r.simulatedCrashesRecovered(),
+                r.ticketsIssued(), r.oversoldSeats(), r.durationMs(), r.requestsPerSecond(),
+                r.p50LatencyMs(), r.p95LatencyMs(), r.p99LatencyMs(), notesJson, Timestamp.from(r.completedAt()));
     }
 
     private void tallyPayment(PaymentWebhookResponse res,
