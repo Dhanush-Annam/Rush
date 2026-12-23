@@ -444,10 +444,10 @@ export function VenueBookingView({
                   </div>
                 </div>
 
-                <div className="code-block">
-                  fencing_token={activeHold.holdToken}
+                <div className="code-block" style={{ fontSize: 10.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={activeHold.holdToken}>
+                  token: {activeHold.holdToken.slice(0, 24)}…
                   <br />
-                  strategy={activeHold.strategy}
+                  strategy: {activeHold.strategy}
                 </div>
 
                 <div className="stack" style={{ gap: 8 }}>
