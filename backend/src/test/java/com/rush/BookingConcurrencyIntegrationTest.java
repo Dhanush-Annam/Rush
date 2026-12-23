@@ -342,6 +342,27 @@ class BookingConcurrencyIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM tickets")).isEqualTo(1);
     }
 
+    @Test
+    void outboxWorkerCrashBeforePublish_retriesIdempotentlyWithoutDuplicateTicket() {
+        UUID seatId = findAnySeatId(ARENA_EVENT_ID);
+        HoldSeatResponse hold = reservationService.holdSeat(
+                new HoldSeatRequest(ARENA_EVENT_ID, seatId, "dave", HoldStrategy.POSTGRES_CONDITIONAL));
+
+        paymentService.processWebhook("dave-pay-1", new PaymentWebhookRequest(
+                hold.reservationId(), hold.holdToken(), "dave", "prov-dave-1", true, null, false));
+
+        // Simulate a worker that issued the ticket and crashed right before marking outbox_events PUBLISHED.
+        ticketRepository.issueTicketIdempotently(
+                hold.reservationId(), ARENA_EVENT_ID, seatId, "dave", hold.seatCode());
+        assertThat(count("SELECT COUNT(*) FROM outbox_events WHERE status = 'PENDING'")).isEqualTo(1);
+
+        // Next worker drains the still-PENDING event cleanly with zero duplicate tickets.
+        int processed = outboxWorker.processBatch();
+        assertThat(processed).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM outbox_events WHERE status = 'PUBLISHED'")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM tickets WHERE user_id = 'dave'")).isEqualTo(1);
+    }
+
     private UUID findAnySeatId(UUID eventId) {
         return jdbc.queryForObject(
                 "SELECT id FROM seats WHERE event_id = ? ORDER BY row_label, seat_number LIMIT 1",

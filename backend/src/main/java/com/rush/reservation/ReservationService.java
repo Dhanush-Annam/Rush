@@ -185,33 +185,48 @@ public class ReservationService {
     }
 
     private SeatClaim claimWithConditionalUpdate(UUID eventId, UUID seatId, String userId, UUID holdToken, Instant expiresAt) {
+        // Single SQL round-trip distinguishes 201 (claimed), 409 (seat exists but unavailable), and 404 (not found).
         String sql = """
-                UPDATE seats
-                SET status = 'HELD',
-                    hold_token = :holdToken,
-                    held_by = :userId,
-                    held_until = :expiresAt,
-                    version = version + 1,
-                    updated_at = now()
-                WHERE id = :seatId
-                  AND event_id = :eventId
-                  AND (status = 'AVAILABLE' OR (status = 'HELD' AND held_until < now()))
-                RETURNING seat_code, price_cents
+                WITH target AS (
+                    SELECT id
+                    FROM seats
+                    WHERE id = :seatId AND event_id = :eventId
+                ),
+                claimed AS (
+                    UPDATE seats s
+                    SET status = 'HELD',
+                        hold_token = :holdToken,
+                        held_by = :userId,
+                        held_until = :expiresAt,
+                        version = s.version + 1,
+                        updated_at = now()
+                    FROM target t
+                    WHERE s.id = t.id
+                      AND (s.status = 'AVAILABLE' OR (s.status = 'HELD' AND s.held_until < now()))
+                    RETURNING s.seat_code, s.price_cents
+                )
+                SELECT
+                    (SELECT COUNT(*) FROM target) AS found,
+                    (SELECT seat_code FROM claimed) AS seat_code,
+                    (SELECT price_cents FROM claimed) AS price_cents
                 """;
-        List<SeatClaim> rows = jdbc.query(sql, new MapSqlParameterSource()
+        ConditionalOutcome outcome = jdbc.queryForObject(sql, new MapSqlParameterSource()
                 .addValue("seatId", seatId)
                 .addValue("eventId", eventId)
                 .addValue("holdToken", holdToken)
                 .addValue("userId", userId)
-                .addValue("expiresAt", Timestamp.from(expiresAt)), (rs, i) -> new SeatClaim(
+                .addValue("expiresAt", Timestamp.from(expiresAt)), (rs, i) -> new ConditionalOutcome(
+                rs.getInt("found"),
                 rs.getString("seat_code"),
-                rs.getInt("price_cents")
+                rs.getObject("price_cents", Integer.class)
         ));
-        if (rows.isEmpty()) {
-            ensureSeatExists(eventId, seatId);
+        if (outcome == null || outcome.found() == 0) {
+            throw ApiException.notFound("SEAT_NOT_FOUND", "Seat not found for event");
+        }
+        if (outcome.seatCode() == null) {
             throw ApiException.conflict("SEAT_UNAVAILABLE", "Seat is already held or booked");
         }
-        return rows.getFirst();
+        return new SeatClaim(outcome.seatCode(), outcome.priceCents());
     }
 
     private SeatClaim claimWithPessimisticLock(UUID eventId, UUID seatId, String userId, UUID holdToken, Instant expiresAt) {
@@ -405,20 +420,11 @@ public class ReservationService {
         )).stream().findFirst();
     }
 
-    private void ensureSeatExists(UUID eventId, UUID seatId) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM seats WHERE id = :seatId AND event_id = :eventId",
-                new MapSqlParameterSource().addValue("seatId", seatId).addValue("eventId", eventId),
-                Integer.class
-        );
-        if (count == null || count == 0) {
-            throw ApiException.notFound("SEAT_NOT_FOUND", "Seat not found for event");
-        }
-    }
-
     private Instant toInstant(Timestamp ts) {
         return ts == null ? null : ts.toInstant();
     }
+
+    private record ConditionalOutcome(int found, String seatCode, Integer priceCents) {}
 
     private record SeatClaim(String seatCode, int priceCents) {}
 
