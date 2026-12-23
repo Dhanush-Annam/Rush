@@ -15,6 +15,8 @@ import com.rush.simulation.SimulationDtos.RunSimulationRequest;
 import com.rush.simulation.SimulationDtos.ScenarioType;
 import com.rush.simulation.SimulationDtos.SimulationResult;
 import com.rush.stream.EventStreamHub;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -24,7 +26,6 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -86,10 +87,19 @@ public class SimulationService {
         jdbc.update("DELETE FROM reservations WHERE event_id = ?", eventId);
         jdbc.update("UPDATE seats SET status = 'AVAILABLE', hold_token = NULL, held_by = NULL, held_until = NULL, version = 0, updated_at = now() WHERE event_id = ?", eventId);
 
-        // Clear Redis seat gates for this event.
+        // Clear Redis seat gates using non-blocking SCAN (never KEYS in production).
         try {
-            Set<String> keys = redis.keys("rush:seat-gate:" + eventId + ":*");
-            if (keys != null && !keys.isEmpty()) {
+            List<String> keys = new ArrayList<>();
+            ScanOptions scan = ScanOptions.scanOptions()
+                    .match("rush:seat-gate:" + eventId + ":*")
+                    .count(200)
+                    .build();
+            try (Cursor<String> cursor = redis.scan(scan)) {
+                while (cursor.hasNext()) {
+                    keys.add(cursor.next());
+                }
+            }
+            if (!keys.isEmpty()) {
                 redis.delete(keys);
             }
             waitingRoomService.reset(eventId);

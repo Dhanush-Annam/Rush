@@ -3,6 +3,8 @@ package com.rush.queue;
 import com.rush.config.RushProperties;
 import com.rush.queue.AdmissionTokenService.IssuedToken;
 import com.rush.stream.EventStreamHub;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -137,8 +139,23 @@ public class WaitingRoomService {
 
     public void reset(UUID eventId) {
         redis.delete(List.of(waitingKey(eventId), seqKey(eventId), admittedCounterKey(eventId)));
+        // Use non-blocking SCAN instead of KEYS so resets never stall Redis.
+        deleteByPattern("rush:queue:" + eventId + ":admitted:*");
         redis.opsForSet().remove(activeEventsKey(), eventId.toString());
         eventStreamHub.publishQueueUpdate(eventId, new QueueStatsResponse(eventId, 0, 0));
+    }
+
+    private void deleteByPattern(String pattern) {
+        List<String> toDelete = new ArrayList<>();
+        ScanOptions options = ScanOptions.scanOptions().match(pattern).count(200).build();
+        try (Cursor<String> cursor = redis.scan(options)) {
+            while (cursor.hasNext()) {
+                toDelete.add(cursor.next());
+            }
+        }
+        if (!toDelete.isEmpty()) {
+            redis.delete(toDelete);
+        }
     }
 
     @Scheduled(fixedDelayString = "${rush.queue.promote-interval-ms:2000}")

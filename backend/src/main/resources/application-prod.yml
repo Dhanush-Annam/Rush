@@ -1,0 +1,17 @@
+# Production profile — strict security & admission control.
+# Activate with: SPRING_PROFILES_ACTIVE=prod
+rush:
+  seed-demo-users: false
+  admission:
+    enforce: true
+  rate-limit:
+    enabled: true
+    max-requests: 30
+    window-seconds: 10
+  hold:
+    default-strategy: REDIS_GATE_POSTGRES
+
+management:
+  endpoint:
+    health:
+      show-details: when_authorized

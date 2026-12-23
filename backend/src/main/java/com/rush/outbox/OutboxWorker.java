@@ -7,6 +7,8 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,25 +32,30 @@ public class OutboxWorker {
 
     private final OutboxRepository outboxRepository;
     private final TicketRepository ticketRepository;
+    private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate txTemplate;
     private final ObjectMapper objectMapper;
     private final RushProperties properties;
     private final Counter publishedCounter;
     private final Counter failedCounter;
+    private final Counter refundedCounter;
 
     public OutboxWorker(OutboxRepository outboxRepository,
                         TicketRepository ticketRepository,
+                        NamedParameterJdbcTemplate jdbc,
                         TransactionTemplate txTemplate,
                         ObjectMapper objectMapper,
                         RushProperties properties,
                         MeterRegistry meterRegistry) {
         this.outboxRepository = outboxRepository;
         this.ticketRepository = ticketRepository;
+        this.jdbc = jdbc;
         this.txTemplate = txTemplate;
         this.objectMapper = objectMapper;
         this.properties = properties;
         this.publishedCounter = Counter.builder("rush.outbox.published").register(meterRegistry);
         this.failedCounter = Counter.builder("rush.outbox.failed").register(meterRegistry);
+        this.refundedCounter = Counter.builder("rush.payments.refunded").register(meterRegistry);
     }
 
     @Scheduled(fixedDelayString = "${rush.outbox.fixed-delay-ms:500}")
@@ -95,9 +102,21 @@ public class OutboxWorker {
                 String seatCode = payload.get("seatCode").asString();
                 ticketRepository.issueTicketIdempotently(reservationId, eventId, seatId, userId, seatCode);
             }
-            case "PAYMENT_REFUND_REQUESTED" ->
-                    log.info("Simulated refund dispatched for reservation={} payment={}",
-                            payload.path("reservationId").asString(""), payload.path("providerPaymentId").asString(""));
+            case "PAYMENT_REFUND_REQUESTED" -> {
+                UUID paymentId = UUID.fromString(payload.get("paymentId").asString());
+                // Idempotent compensating saga step: REFUND_REQUIRED -> REFUNDED.
+                int updated = jdbc.update("""
+                        UPDATE payments
+                        SET status = 'REFUNDED',
+                            updated_at = now()
+                        WHERE id = :paymentId
+                          AND status = 'REFUND_REQUIRED'
+                        """, new MapSqlParameterSource("paymentId", paymentId));
+                if (updated > 0) {
+                    refundedCounter.increment();
+                }
+                log.info("Compensating refund settled for payment={} updated={}", paymentId, updated);
+            }
             case "PAYMENT_FAILED" ->
                     log.debug("Payment failure notification recorded for reservation={}",
                             payload.path("reservationId").asString(""));

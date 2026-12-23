@@ -2,6 +2,8 @@ package com.rush.queue;
 
 import com.rush.common.ApiException;
 import com.rush.config.RushProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
@@ -21,6 +23,7 @@ import java.util.UUID;
 @Service
 public class AdmissionTokenService {
 
+    private static final Logger log = LoggerFactory.getLogger(AdmissionTokenService.class);
     private static final String HMAC_ALG = "HmacSHA256";
     private static final Base64.Encoder B64_ENC = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder B64_DEC = Base64.getUrlDecoder();
@@ -33,7 +36,17 @@ public class AdmissionTokenService {
     public AdmissionTokenService(ObjectMapper objectMapper, Clock clock, RushProperties properties) {
         this.objectMapper = objectMapper;
         this.clock = clock;
-        this.secretKey = properties.admission().secret().getBytes(StandardCharsets.UTF_8);
+        String rawSecret = properties.admission().secret();
+        if (rawSecret == null || rawSecret.length() < 32) {
+            throw new IllegalStateException("RUSH_ADMISSION_SECRET must be at least 32 characters");
+        }
+        if (properties.admission().enforce() && rawSecret.startsWith("dev-only-")) {
+            throw new IllegalStateException("Refusing to start with default dev secret when rush.admission.enforce=true");
+        }
+        if (rawSecret.startsWith("dev-only-")) {
+            log.warn("Using default development HMAC secret; set RUSH_ADMISSION_SECRET before production deployment");
+        }
+        this.secretKey = rawSecret.getBytes(StandardCharsets.UTF_8);
         this.defaultTtlSeconds = properties.admission().tokenTtlSeconds();
     }
 

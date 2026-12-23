@@ -253,7 +253,9 @@ class BookingConcurrencyIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM tickets")).isEqualTo(1);
         String owner = jdbc.queryForObject("SELECT user_id FROM tickets", String.class);
         assertThat(owner).isEqualTo("user-B");
-        assertThat(count("SELECT COUNT(*) FROM outbox_events WHERE event_type = 'PAYMENT_REFUND_REQUESTED'")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM outbox_events WHERE event_type = 'PAYMENT_REFUND_REQUESTED' AND status = 'PUBLISHED'")).isEqualTo(1);
+        // Full compensating saga verification: outbox worker settled User A's payment to REFUNDED.
+        assertThat(count("SELECT COUNT(*) FROM payments WHERE provider_payment_id = 'prov-late-A' AND status = 'REFUNDED'")).isEqualTo(1);
     }
 
     @Test

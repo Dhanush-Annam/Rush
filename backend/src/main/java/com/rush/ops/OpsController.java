@@ -3,6 +3,7 @@ package com.rush.ops;
 import com.rush.ops.OpsService.IdempotencyLedgerView;
 import com.rush.ops.OpsService.OutboxEventView;
 import com.rush.ops.OpsService.PaymentLedgerView;
+import com.rush.ops.OpsService.ReservationLedgerView;
 import com.rush.ops.OpsService.SystemHealthSnapshot;
 import com.rush.outbox.OutboxWorker;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -60,6 +61,14 @@ public class OpsController {
     @GetMapping("/idempotency")
     public List<IdempotencyLedgerView> listIdempotency(@RequestParam(defaultValue = "60") int limit) {
         return opsService.listIdempotencyKeys(limit);
+    }
+
+    @GetMapping("/reservations")
+    public List<ReservationLedgerView> listReservations(
+            @RequestParam(defaultValue = "ALL") String status,
+            @RequestParam(defaultValue = "120") int limit
+    ) {
+        return opsService.listReservations(status, limit);
     }
 
     @GetMapping("/system")

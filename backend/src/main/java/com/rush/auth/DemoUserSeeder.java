@@ -2,6 +2,7 @@ package com.rush.auth;
 
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -10,8 +11,10 @@ import java.util.UUID;
 
 /**
  * Seeds default demo accounts idempotently using real salted PBKDF2 hashes.
+ * Automatically disabled in production when rush.seed-demo-users=false.
  */
 @Component
+@ConditionalOnProperty(name = "rush.seed-demo-users", havingValue = "true", matchIfMissing = true)
 public class DemoUserSeeder implements ApplicationRunner {
 
     private final NamedParameterJdbcTemplate jdbc;

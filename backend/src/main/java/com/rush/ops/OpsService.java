@@ -65,6 +65,20 @@ public class OpsService {
             Instant createdAt
     ) {}
 
+    public record ReservationLedgerView(
+            UUID id,
+            UUID eventId,
+            String seatCode,
+            String userId,
+            String status,
+            int priceCents,
+            String strategy,
+            Instant expiresAt,
+            Instant confirmedAt,
+            Instant releasedAt,
+            Instant createdAt
+    ) {}
+
     public record SystemHealthSnapshot(
             String postgresVersion,
             boolean redisUp,
@@ -189,6 +203,44 @@ public class OpsService {
                 rs.getString("hash_prefix"),
                 rs.getString("status"),
                 rs.getObject("response_status", Integer.class),
+                toInstant(rs.getTimestamp("created_at"))
+        ));
+    }
+
+    public List<ReservationLedgerView> listReservations(String statusFilter, int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 200);
+        boolean hasFilter = statusFilter != null && !statusFilter.isBlank() && !"ALL".equalsIgnoreCase(statusFilter);
+        String sql = hasFilter ? """
+                SELECT r.id, r.event_id, s.seat_code, r.user_id, r.status, r.price_cents, r.strategy,
+                       r.expires_at, r.confirmed_at, r.released_at, r.created_at
+                FROM reservations r
+                JOIN seats s ON s.id = r.seat_id
+                WHERE r.status = :status
+                ORDER BY r.created_at DESC
+                LIMIT :limit
+                """ : """
+                SELECT r.id, r.event_id, s.seat_code, r.user_id, r.status, r.price_cents, r.strategy,
+                       r.expires_at, r.confirmed_at, r.released_at, r.created_at
+                FROM reservations r
+                JOIN seats s ON s.id = r.seat_id
+                ORDER BY r.created_at DESC
+                LIMIT :limit
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource("limit", safeLimit);
+        if (hasFilter) {
+            params.addValue("status", statusFilter.toUpperCase());
+        }
+        return jdbc.query(sql, params, (rs, i) -> new ReservationLedgerView(
+                rs.getObject("id", UUID.class),
+                rs.getObject("event_id", UUID.class),
+                rs.getString("seat_code"),
+                rs.getString("user_id"),
+                rs.getString("status"),
+                rs.getInt("price_cents"),
+                rs.getString("strategy"),
+                toInstant(rs.getTimestamp("expires_at")),
+                toInstant(rs.getTimestamp("confirmed_at")),
+                toInstant(rs.getTimestamp("released_at")),
                 toInstant(rs.getTimestamp("created_at"))
         ));
     }
