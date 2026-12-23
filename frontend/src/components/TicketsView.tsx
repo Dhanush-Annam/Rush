@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { RefreshCw, ShieldCheck, Ticket } from 'lucide-react';
+import { Printer, RefreshCw, ShieldCheck, Ticket } from 'lucide-react';
 import { api, formatTimeShort } from '../api';
 import type { TicketView } from '../types';
 
@@ -55,6 +55,12 @@ export function TicketsView({ activeUserId, onGoToEvents }: Props) {
             <RefreshCw size={14} strokeWidth={1.6} />
             Refresh
           </button>
+          {tickets.length > 0 && (
+            <button className="btn btn-primary no-print" onClick={() => window.print()}>
+              <Printer size={14} strokeWidth={1.6} />
+              Print pass
+            </button>
+          )}
         </div>
       </div>
 

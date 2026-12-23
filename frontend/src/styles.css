@@ -1190,3 +1190,29 @@ th.num {
     grid-template-columns: 1fr;
   }
 }
+
+@media print {
+  .sidebar,
+  .page-header,
+  .no-print {
+    display: none !important;
+  }
+  .shell {
+    display: block;
+  }
+  .main {
+    padding: 0;
+  }
+  body,
+  html,
+  #root {
+    background: #ffffff;
+    color: #111111;
+  }
+  .boarding-pass {
+    border: 1px solid #222;
+    background: #fff;
+    color: #111;
+    break-inside: avoid;
+  }
+}

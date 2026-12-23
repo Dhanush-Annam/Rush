@@ -200,6 +200,20 @@ export interface IdempotencyLedgerView {
   createdAt: string;
 }
 
+export interface ReservationLedgerView {
+  id: string;
+  eventId: string;
+  seatCode: string;
+  userId: string;
+  status: string;
+  priceCents: number;
+  strategy: string;
+  expiresAt: string;
+  confirmedAt: string | null;
+  releasedAt: string | null;
+  createdAt: string;
+}
+
 export interface SystemHealthSnapshot {
   postgresVersion: string;
   redisUp: boolean;

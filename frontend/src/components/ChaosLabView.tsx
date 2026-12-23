@@ -44,6 +44,7 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
   const [error, setError] = useState<string | null>(null);
   const [latest, setLatest] = useState<SimulationResult | null>(null);
   const [history, setHistory] = useState<SimulationResult[]>([]);
+  const [chartScenarioFilter, setChartScenarioFilter] = useState<string>('ALL');
 
   async function loadHistory() {
     const list = await api.listSimulationHistory(30);
@@ -70,8 +71,16 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
     }
   }, [events, selectedEventId]);
 
+  const filteredHistory = useMemo(
+    () =>
+      chartScenarioFilter === 'ALL'
+        ? history
+        : history.filter((r) => r.scenario === chartScenarioFilter),
+    [history, chartScenarioFilter],
+  );
+
   const chartData = useMemo(() => {
-    return history
+    return filteredHistory
       .slice(0, 8)
       .reverse()
       .map((r, i) => ({
@@ -81,7 +90,7 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
         p99: r.p99LatencyMs,
         rps: Math.round(r.requestsPerSecond),
       }));
-  }, [history]);
+  }, [filteredHistory]);
 
   async function handleRun() {
     setRunning(true);
@@ -282,6 +291,21 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
         </div>
         </>
       )}
+
+      <div className="filter-bar" style={{ marginBottom: 12 }}>
+        <div className="filter-pills">
+          {(['ALL', 'STAMPEDE_ALL_SEATS', 'HOT_SEAT_CONTENTION', 'PAYMENT_FAILURES', 'DUPLICATE_WEBHOOKS', 'CRASH_AFTER_COMMIT'] as const).map((f) => (
+            <button
+              key={f}
+              className={`filter-pill ${chartScenarioFilter === f ? 'active' : ''}`}
+              onClick={() => setChartScenarioFilter(f)}
+            >
+              {f === 'ALL' ? 'All scenarios' : f.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}
+            </button>
+          ))}
+        </div>
+        <span className="subtle mono">{filteredHistory.length} matching runs</span>
+      </div>
 
       {chartData.length > 0 && (
         <div className="charts-grid">

@@ -57,9 +57,42 @@ export function VenueBookingView({
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) ?? null;
 
+  const holdStorageKey = `rush_active_hold:${selectedEventId}:${userId.trim()}`;
+
   useEffect(() => {
     setUserId(activeUserId);
   }, [activeUserId]);
+
+  // Restore unexpired active hold after page reload so checkout state is never lost.
+  useEffect(() => {
+    if (!selectedEventId || !userId.trim()) return;
+    try {
+      const raw = sessionStorage.getItem(holdStorageKey);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as HoldSeatResponse;
+      if (new Date(saved.expiresAt).getTime() > Date.now()) {
+        setActiveHold(saved);
+        setLastIdemKey(`pay-${saved.reservationId}`);
+      } else {
+        sessionStorage.removeItem(holdStorageKey);
+      }
+    } catch {
+      sessionStorage.removeItem(holdStorageKey);
+    }
+  }, [holdStorageKey, selectedEventId, userId]);
+
+  useEffect(() => {
+    if (!selectedEventId || !userId.trim()) return;
+    try {
+      if (activeHold) {
+        sessionStorage.setItem(holdStorageKey, JSON.stringify(activeHold));
+      } else {
+        sessionStorage.removeItem(holdStorageKey);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [activeHold, holdStorageKey, selectedEventId, userId]);
 
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 500);

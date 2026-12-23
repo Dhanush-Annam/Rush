@@ -5,10 +5,11 @@ import type {
   IdempotencyLedgerView,
   OutboxEventView,
   PaymentLedgerView,
+  ReservationLedgerView,
   SystemHealthSnapshot,
 } from '../types';
 
-type SubTab = 'outbox' | 'payments' | 'idempotency';
+type SubTab = 'outbox' | 'reservations' | 'payments' | 'idempotency';
 const PAGE_SIZE = 12;
 
 export function OpsLedgerView() {
@@ -19,6 +20,7 @@ export function OpsLedgerView() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [health, setHealth] = useState<SystemHealthSnapshot | null>(null);
   const [outbox, setOutbox] = useState<OutboxEventView[]>([]);
+  const [reservations, setReservations] = useState<ReservationLedgerView[]>([]);
   const [payments, setPayments] = useState<PaymentLedgerView[]>([]);
   const [idempotency, setIdempotency] = useState<IdempotencyLedgerView[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -27,14 +29,16 @@ export function OpsLedgerView() {
   async function refresh() {
     setBusy(true);
     try {
-      const [h, ob, p, ik] = await Promise.all([
+      const [h, ob, rs, p, ik] = await Promise.all([
         api.systemHealth(),
         api.listOutbox(outboxFilter, 120),
+        api.listReservations('ALL', 120),
         api.listPayments(undefined, 120),
         api.listIdempotency(120),
       ]);
       setHealth(h);
       setOutbox(ob);
+      setReservations(rs);
       setPayments(p);
       setIdempotency(ik);
     } finally {
@@ -92,15 +96,32 @@ export function OpsLedgerView() {
     [idempotency, q],
   );
 
+  const filteredReservations = useMemo(
+    () =>
+      !q
+        ? reservations
+        : reservations.filter(
+            (r) =>
+              r.seatCode.toLowerCase().includes(q) ||
+              r.userId.toLowerCase().includes(q) ||
+              r.status.toLowerCase().includes(q) ||
+              r.strategy.toLowerCase().includes(q),
+          ),
+    [reservations, q],
+  );
+
   const activeTotal =
     subtab === 'outbox'
       ? filteredOutbox.length
+      : subtab === 'reservations'
+      ? filteredReservations.length
       : subtab === 'payments'
       ? filteredPayments.length
       : filteredIdem.length;
   const pageCount = Math.max(1, Math.ceil(activeTotal / PAGE_SIZE));
   const sliceStart = page * PAGE_SIZE;
   const pagedOutbox = filteredOutbox.slice(sliceStart, sliceStart + PAGE_SIZE);
+  const pagedReservations = filteredReservations.slice(sliceStart, sliceStart + PAGE_SIZE);
   const pagedPayments = filteredPayments.slice(sliceStart, sliceStart + PAGE_SIZE);
   const pagedIdem = filteredIdem.slice(sliceStart, sliceStart + PAGE_SIZE);
 
@@ -199,6 +220,9 @@ export function OpsLedgerView() {
         <div className="subtabs" style={{ marginBottom: 0 }}>
           <button className={`subtab ${subtab === 'outbox' ? 'active' : ''}`} onClick={() => setSubtab('outbox')}>
             Outbox ({filteredOutbox.length})
+          </button>
+          <button className={`subtab ${subtab === 'reservations' ? 'active' : ''}`} onClick={() => setSubtab('reservations')}>
+            Reservations ({filteredReservations.length})
           </button>
           <button className={`subtab ${subtab === 'payments' ? 'active' : ''}`} onClick={() => setSubtab('payments')}>
             Payments ({filteredPayments.length})
@@ -311,6 +335,49 @@ export function OpsLedgerView() {
           </div>
         )}
 
+        {subtab === 'reservations' && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Seat</th>
+                  <th>User</th>
+                  <th>Status</th>
+                  <th>Strategy</th>
+                  <th className="num">Price</th>
+                  <th>Created</th>
+                </tr>
+              </thead>
+              <tbody className="mono">
+                {pagedReservations.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.id.slice(0, 8)}</td>
+                    <td>{r.seatCode}</td>
+                    <td>{r.userId}</td>
+                    <td>
+                      <span
+                        className={`pill ${
+                          r.status === 'CONFIRMED'
+                            ? 'ok'
+                            : r.status === 'HELD' || r.status === 'REFUND_REQUIRED'
+                            ? 'warn'
+                            : 'bad'
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    </td>
+                    <td>{r.strategy}</td>
+                    <td className="num">{formatMoney(r.priceCents)}</td>
+                    <td>{formatTimeShort(r.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {subtab === 'payments' && (
           <div className="table-wrap">
             <table>
@@ -333,7 +400,17 @@ export function OpsLedgerView() {
                     <td>{p.seatCode}</td>
                     <td className="num">{formatMoney(p.amountCents)}</td>
                     <td>
-                      <span className={`pill ${p.status === 'SUCCEEDED' ? 'ok' : p.status === 'REFUND_REQUIRED' ? 'warn' : 'bad'}`}>
+                      <span
+                        className={`pill ${
+                          p.status === 'SUCCEEDED'
+                            ? 'ok'
+                            : p.status === 'REFUNDED'
+                            ? 'accent'
+                            : p.status === 'REFUND_REQUIRED'
+                            ? 'warn'
+                            : 'bad'
+                        }`}
+                      >
                         {p.status}
                       </span>
                     </td>

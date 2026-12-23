@@ -10,6 +10,7 @@ import type {
   PaymentLedgerView,
   PaymentWebhookResponse,
   QueueStatusResponse,
+  ReservationLedgerView,
   ScenarioType,
   SeatView,
   SimulationResult,
@@ -209,5 +210,7 @@ export const api = {
     ),
   listIdempotency: (limit = 60) =>
     request<IdempotencyLedgerView[]>(`/api/ops/idempotency?limit=${limit}`),
+  listReservations: (status = 'ALL', limit = 120) =>
+    request<ReservationLedgerView[]>(`/api/ops/reservations?status=${status}&limit=${limit}`),
   systemHealth: () => request<SystemHealthSnapshot>('/api/ops/system'),
 };
