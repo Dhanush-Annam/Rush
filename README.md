@@ -35,6 +35,24 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for state transitions, invarian
 - [x] **Phase 2:** Virtual waiting room, HMAC admission tokens, Lua rate limiter, SSE live updates
 - [x] **Phase 3:** Bounded Chaos/Simulation Orchestrator API + React/TypeScript seat map & Engineering Chaos Lab
 - [x] **Phase 4:** Dockerfiles, Nginx SSE proxy, Prometheus + Grafana provisioning, k6 benchmark script
+- [x] **Phase 5:** Production hardening & console (`V3`/`V4` schema, PBKDF2 auth & RBAC, Organizer event CRUD, persistent `simulation_runs`, Ops & Ledger inspector for Outbox/Reservations/Payments/Idempotency, compensating refund saga, non-blocking Redis `SCAN`, MDC correlation logging, `application-prod.yml`, container healthchecks, GitHub Actions CI, and 6-view React UI with QR boarding passes & Recharts)
+
+## Demo Accounts (Dev/Local Only)
+
+Disabled automatically when running with `SPRING_PROFILES_ACTIVE=prod` (`rush.seed-demo-users: false`).
+
+| Role | Email | Password | Capabilities |
+|---|---|---|---|
+| `ADMIN` | `organizer@rush.local` | `organizer123` | Create events, change event status, full box office |
+| `USER` | `attendee@rush.local` | `rush1234` | Join queue, hold seats, pay, view/print QR tickets |
+
+## Production Profile
+
+Activate strict mode with `SPRING_PROFILES_ACTIVE=prod` and a strong `RUSH_ADMISSION_SECRET` (≥ 32 chars; startup refuses default dev secrets):
+- Enforces HMAC-SHA256 admission tokens on hold requests
+- Disables seeded demo accounts
+- Tightens rate limiting (`30 req / 10s`) and defaults to `REDIS_GATE_POSTGRES`
+- Restricts actuator health details to authorized callers
 
 ## Quickstart
 
