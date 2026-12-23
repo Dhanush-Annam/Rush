@@ -1,0 +1,53 @@
+{
+  "title": "Rush — High-Concurrency Booking Overview",
+  "uid": "rush-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Hold Rate (Success vs Conflict)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "rate(rush_hold_success_total[30s])", "legendFormat": "Hold Success /s" },
+        { "expr": "rate(rush_hold_conflict_total[30s])", "legendFormat": "Hold Conflict /s" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Hold Latency (P95 / P99)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum(rate(rush_hold_duration_seconds_bucket[30s])) by (le))", "legendFormat": "P95" },
+        { "expr": "histogram_quantile(0.99, sum(rate(rush_hold_duration_seconds_bucket[30s])) by (le))", "legendFormat": "P99" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Booking Outcomes (Confirmed / Failed / Refund Required / Replayed)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "rate(rush_confirm_succeeded_total[30s])", "legendFormat": "Confirmed /s" },
+        { "expr": "rate(rush_confirm_failed_total[30s])", "legendFormat": "Failed /s" },
+        { "expr": "rate(rush_confirm_refund_required_total[30s])", "legendFormat": "Refund Required /s" },
+        { "expr": "rate(rush_idempotency_replayed_total[30s])", "legendFormat": "Idempotent Replay /s" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "HikariCP Pool (Active vs Pending)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "hikaricp_connections_active", "legendFormat": "Active Connections" },
+        { "expr": "hikaricp_connections_pending", "legendFormat": "Pending Threads" }
+      ]
+    }
+  ]
+}
