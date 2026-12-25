@@ -35,7 +35,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for state transitions, invarian
 - [x] **Phase 2:** Virtual waiting room, HMAC admission tokens, Lua rate limiter, SSE live updates
 - [x] **Phase 3:** Bounded Chaos/Simulation Orchestrator API + React/TypeScript seat map & Engineering Chaos Lab
 - [x] **Phase 4:** Dockerfiles, Nginx SSE proxy, Prometheus + Grafana provisioning, k6 benchmark script
-- [x] **Phase 5:** Production hardening & console (`V3`/`V4` schema, PBKDF2 auth & RBAC, Organizer event CRUD, persistent `simulation_runs`, Ops & Ledger inspector for Outbox/Reservations/Payments/Idempotency, compensating refund saga, non-blocking Redis `SCAN`, MDC correlation logging, `application-prod.yml`, container healthchecks, GitHub Actions CI, and 6-view React UI with QR boarding passes & Recharts)
+- [x] **Phase 5:** Production console (`V3`/`V4` schema, PBKDF2 auth, Organizer event CRUD, persistent `simulation_runs`, Ops & Ledger inspector, compensating refund saga, non-blocking Redis `SCAN`, MDC correlation logging, and 6-view React UI with QR boarding passes & Recharts)
+- [x] **Phase 6:** Security & engineering hardening (`V5` `audit_logs` + operational indexes, centralized `AuthGuard` RBAC across Ops/Simulations/Queue Promote/Tickets, HMAC-SHA256 webhook signature verification, per-record JDBC savepoint outbox isolation, Redis connection-leak fix, `IdempotencyCleanupJob`, RFC 7807 ProblemDetail error hygiene, domain-separated secrets, nginx CSP/header inheritance fix, Compose healthchecks & loopback bindings, SPA History routing, `ErrorBoundary`, `ConfirmModal`, throttled SSE refreshes, unique SVG IDs, fast backend + frontend unit test suites, `SECURITY.md`, `CONTRIBUTING.md`, and 4-job GitHub Actions CI)
 
 ## Demo Accounts (Dev/Local Only)
 
@@ -43,16 +44,20 @@ Disabled automatically when running with `SPRING_PROFILES_ACTIVE=prod` (`rush.se
 
 | Role | Email | Password | Capabilities |
 |---|---|---|---|
-| `ADMIN` | `organizer@rush.local` | `organizer123` | Create events, change event status, full box office |
-| `USER` | `attendee@rush.local` | `rush1234` | Join queue, hold seats, pay, view/print QR tickets |
+| `ADMIN` | `organizer@rush.local` | `organizer123` | Create events, change event status, promote queue, inspect Ops/Ledger/Audit logs, run Chaos Lab |
+| `USER` | `attendee@rush.local` | `rush1234` | Join queue, hold seats, pay, view/print own QR tickets |
 
 ## Production Profile
 
-Activate strict mode with `SPRING_PROFILES_ACTIVE=prod` and a strong `RUSH_ADMISSION_SECRET` (≥ 32 chars; startup refuses default dev secrets):
-- Enforces HMAC-SHA256 admission tokens on hold requests
-- Disables seeded demo accounts
-- Tightens rate limiting (`30 req / 10s`) and defaults to `REDIS_GATE_POSTGRES`
-- Restricts actuator health details to authorized callers
+Activate strict mode with `SPRING_PROFILES_ACTIVE=prod` and unique random secrets (≥ 32 chars; startup refuses default/placeholder secrets):
+- `RUSH_ADMISSION_SECRET`, `RUSH_SESSION_SECRET`, `RUSH_WEBHOOK_SECRET`, `RUSH_CORS_ORIGINS`
+- Enforces Bearer auth & ownership checks (`rush.security.enforce-auth: true`)
+- Enforces HMAC-SHA256 admission tokens on hold requests and `X-Rush-Signature` on payment webhooks
+- Disables seeded demo accounts and chaos/fault-injection endpoints (`rush.chaos.enabled: false`)
+- Tightens rate limiting (`30 req / 10s`), defaults to `REDIS_GATE_POSTGRES`, and enables structured ECS JSON logs
+- Restricts actuator health details to authorized callers and blocks internal `/actuator/*` metrics on the Nginx edge proxy
+
+See [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for full deployment and contributor standards.
 
 ## Quickstart
 
