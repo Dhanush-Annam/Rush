@@ -137,6 +137,11 @@ export function App() {
       setEventsError(msg);
     });
 
+    // Keep SSE stream open only on live box-office views to avoid idle connections in Console mode.
+    if (view !== 'events' && view !== 'booking') {
+      return;
+    }
+
     const es = new EventSource(`/api/events/${selectedEventId}/stream`);
     es.addEventListener('connected', () => setSseConnected(true));
     es.addEventListener('seat-update', (ev) => {
@@ -183,7 +188,7 @@ export function App() {
       }
       es.close();
     };
-  }, [selectedEventId, loadEventData, loadEvents, scheduleMetricsRefresh]);
+  }, [selectedEventId, view, loadEventData, loadEvents, scheduleMetricsRefresh]);
 
   const handleRefresh = useCallback(() => {
     loadEvents();

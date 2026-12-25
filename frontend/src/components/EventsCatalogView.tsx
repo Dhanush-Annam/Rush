@@ -129,7 +129,7 @@ export function EventsCatalogView({
                 </span>
                 <span>
                   <Users size={15} strokeWidth={1.6} />
-                  Up to {featured.maxSeatsPerUser} {featured.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per order
+                  Up to {featured.maxSeatsPerUser} {featured.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per account
                 </span>
               </div>
 

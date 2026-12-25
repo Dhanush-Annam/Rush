@@ -335,7 +335,7 @@ export function VenueBookingView({
             </h1>
             <p className="page-desc" style={{ color: 'rgba(245,246,248,0.8)' }}>
               {selectedEvent
-                ? `${selectedEvent.venue} · ${formatDateShort(selectedEvent.startsAt)} · Up to ${selectedEvent.maxSeatsPerUser} ${selectedEvent.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per order`
+                ? `${selectedEvent.venue} · ${formatDateShort(selectedEvent.startsAt)} · Up to ${selectedEvent.maxSeatsPerUser} ${selectedEvent.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per account (1 per checkout)`
                 : ''}
             </p>
           </div>
