@@ -6,6 +6,8 @@ const BASE_URL = __ENV.BASE_URL || 'http://host.docker.internal:8080';
 const EVENT_ID = __ENV.EVENT_ID || '11111111-1111-1111-1111-111111111111';
 const STRATEGY = __ENV.STRATEGY || 'POSTGRES_CONDITIONAL';
 const SCENARIO = __ENV.SCENARIO || 'STAMPEDE'; // STAMPEDE | HOT_SEAT
+const ADMIN_EMAIL = __ENV.ADMIN_EMAIL || 'organizer@rush.local';
+const ADMIN_PASSWORD = __ENV.ADMIN_PASSWORD || 'organizer123';
 
 const holdSuccess = new Counter('rush_k6_hold_success');
 const holdConflict = new Counter('rush_k6_hold_conflict');
@@ -26,7 +28,22 @@ export const options = {
 };
 
 export function setup() {
-  const resetRes = http.post(`${BASE_URL}/api/simulations/events/${EVENT_ID}/reset`);
+  let token = __ENV.ADMIN_TOKEN || '';
+  if (!token) {
+    const loginRes = http.post(
+      `${BASE_URL}/api/auth/login`,
+      JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
+      { headers: { 'Content-Type': 'application/json' } },
+    );
+    if (loginRes.status === 200) {
+      token = loginRes.json().token || '';
+    }
+  }
+
+  const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+  const resetRes = http.post(`${BASE_URL}/api/simulations/events/${EVENT_ID}/reset`, null, {
+    headers: authHeaders,
+  });
   check(resetRes, { 'event reset 200': (r) => r.status === 200 });
 
   const seatsRes = http.get(`${BASE_URL}/api/events/${EVENT_ID}/seats`);
