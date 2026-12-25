@@ -10,6 +10,8 @@ import com.rush.event.EventDtos.CreateEventRequest;
 import com.rush.event.EventDtos.EventSummary;
 import com.rush.ops.OpsService;
 import com.rush.ops.OpsService.SystemHealthSnapshot;
+import com.rush.ops.PlatformStatsService;
+import com.rush.ops.PlatformStatsService.PlatformOverview;
 import com.rush.reservation.HoldStrategy;
 import com.rush.simulation.SimulationDtos.RunSimulationRequest;
 import com.rush.simulation.SimulationDtos.ScenarioType;
@@ -44,6 +46,9 @@ class ProductionFeaturesIntegrationTest {
 
     @Autowired
     private OpsService opsService;
+
+    @Autowired
+    private PlatformStatsService platformStatsService;
 
     @Autowired
     private SimulationService simulationService;
@@ -90,5 +95,15 @@ class ProductionFeaturesIntegrationTest {
         assertThat(health.redisUp()).isTrue();
         assertThat(health.postgresVersion()).startsWith("17");
         assertThat(health.hikariMax()).isPositive();
+        assertThat(health.virtualThreadsEnabled()).isTrue();
+
+        PlatformOverview overview = platformStatsService.overview();
+        assertThat(overview.totalEvents()).isGreaterThanOrEqualTo(6);
+        assertThat(overview.oversoldSeats()).isZero();
+        assertThat(overview.simulationRuns()).isGreaterThanOrEqualTo(1);
+        assertThat(overview.peakRps()).isNotNull().isPositive();
+        assertThat(overview.holdTtlSeconds()).isPositive();
+        assertThat(overview.demoUsersSeeded()).isTrue();
+        assertThat(overview.chaosEnabled()).isTrue();
     }
 }

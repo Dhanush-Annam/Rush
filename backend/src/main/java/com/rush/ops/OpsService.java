@@ -3,6 +3,7 @@ package com.rush.ops;
 import com.rush.common.ApiException;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.connection.RedisConnectionCommands;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -24,11 +25,18 @@ public class OpsService {
     private final NamedParameterJdbcTemplate jdbc;
     private final DataSource dataSource;
     private final StringRedisTemplate redis;
+    private final boolean virtualThreadsEnabled;
 
-    public OpsService(NamedParameterJdbcTemplate jdbc, DataSource dataSource, StringRedisTemplate redis) {
+    public OpsService(
+            NamedParameterJdbcTemplate jdbc,
+            DataSource dataSource,
+            StringRedisTemplate redis,
+            @Value("${spring.threads.virtual.enabled:false}") boolean virtualThreadsEnabled
+    ) {
         this.jdbc = jdbc;
         this.dataSource = dataSource;
         this.redis = redis;
+        this.virtualThreadsEnabled = virtualThreadsEnabled;
     }
 
     public record OutboxEventView(
@@ -294,7 +302,7 @@ public class OpsService {
                 count("SELECT COUNT(*) FROM outbox_events WHERE status = 'FAILED'"),
                 count("SELECT COUNT(*) FROM idempotency_keys"),
                 System.getProperty("java.version"),
-                true,
+                virtualThreadsEnabled,
                 Instant.now()
         );
     }
