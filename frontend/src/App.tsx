@@ -209,10 +209,18 @@ export function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">R</div>
+          <div className="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 1 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 1 0 0-4V8Z"
+                fill="currentColor"
+              />
+              <line x1="15" y1="6.5" x2="15" y2="17.5" stroke="#101217" strokeWidth="1.6" strokeDasharray="2 2" />
+            </svg>
+          </div>
           <div>
             <div className="brand-name">Rush</div>
-            <div className="brand-sub">Ticketing Engine</div>
+            <div className="brand-sub">Live box office</div>
           </div>
         </div>
 

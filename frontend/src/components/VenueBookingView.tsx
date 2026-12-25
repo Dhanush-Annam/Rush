@@ -8,7 +8,7 @@ import {
   Ticket,
   Users,
 } from 'lucide-react';
-import { ApiError, api, formatMoney } from '../api';
+import { ApiError, api, formatDateShort, formatMoney } from '../api';
 import type {
   EventMetricsSnapshot,
   EventSummary,
@@ -18,6 +18,7 @@ import type {
   SeatView,
   UserView,
 } from '../types';
+import { EventArtwork } from './EventArtwork';
 
 interface Props {
   events: EventSummary[];
@@ -63,6 +64,7 @@ export function VenueBookingView({
   const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
   const [holdTotalSec, setHoldTotalSec] = useState(120);
+  const [hoveredSeat, setHoveredSeat] = useState<SeatView | null>(null);
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) ?? null;
   const isAdmin = user?.role === 'ADMIN';
@@ -300,31 +302,43 @@ export function VenueBookingView({
 
   return (
     <div>
-      <div className="page-header">
-        <div>
+      <section className="booking-hero">
+        {selectedEvent && (
+          <EventArtwork
+            slug={selectedEvent.slug}
+            category={selectedEvent.category}
+            alt={selectedEvent.name}
+            className="booking-hero-img"
+            eager
+          />
+        )}
+        <div className="booking-hero-scrim" aria-hidden="true" />
+
+        <div className="booking-hero-left">
           <button
-            className="btn btn-sm"
-            style={{ marginBottom: 10 }}
+            className="btn btn-sm btn-glass"
+            style={{ marginBottom: 12 }}
             onClick={onBackToCatalog}
           >
             <ArrowLeft size={13} strokeWidth={1.6} />
             All events
           </button>
-          <h1 className="page-title">{selectedEvent?.name ?? 'Select event'}</h1>
-          <p className="page-desc">
-            {selectedEvent?.venue ?? ''}
+          <h1 className="page-title" style={{ color: '#fff' }}>
+            {selectedEvent?.name ?? 'Select event'}
+          </h1>
+          <p className="page-desc" style={{ color: 'rgba(244,245,247,0.78)' }}>
             {selectedEvent
-              ? ` · Max ${selectedEvent.maxSeatsPerUser} ${selectedEvent.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per account`
+              ? `${selectedEvent.venue} · ${formatDateShort(selectedEvent.startsAt)} · Max ${selectedEvent.maxSeatsPerUser} ${selectedEvent.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per person`
               : ''}
           </p>
         </div>
 
-        <div className="header-actions">
+        <div className="booking-hero-actions">
           <select
             value={selectedEventId}
             onChange={(e) => onSelectEvent(e.target.value)}
             aria-label="Select event"
-            style={{ width: 270, maxWidth: '100%' }}
+            style={{ width: 260, maxWidth: '100%' }}
           >
             {events.map((ev) => (
               <option key={ev.id} value={ev.id}>
@@ -341,12 +355,12 @@ export function VenueBookingView({
             <option value="POSTGRES_PESSIMISTIC">PG Pessimistic Lock</option>
             <option value="REDIS_GATE_POSTGRES">Redis Gate + PG</option>
           </select>
-          <button className="btn" onClick={onRefresh}>
+          <button className="btn btn-glass" onClick={onRefresh}>
             <RefreshCw size={14} strokeWidth={1.6} />
             Sync
           </button>
         </div>
-      </div>
+      </section>
 
       {metrics && (
         <div className="kpi-grid">
@@ -429,6 +443,9 @@ export function VenueBookingView({
                               }`}
                               disabled={busy || (!isMine && s.status !== 'AVAILABLE')}
                               onClick={() => handleHoldSeat(s)}
+                              onMouseEnter={() => setHoveredSeat(s)}
+                              onFocus={() => setHoveredSeat(s)}
+                              onMouseLeave={() => setHoveredSeat(null)}
                               aria-label={`Seat ${s.seatCode}, ${s.section}, ${formatMoney(s.priceCents)}, ${isMine ? 'held by you' : s.status.toLowerCase()}`}
                               title={`${s.seatCode} · ${s.section} · ${formatMoney(s.priceCents)} · v${s.version} · ${s.status}`}
                             >
@@ -443,6 +460,38 @@ export function VenueBookingView({
                 })}
               </div>
             ))}
+          </div>
+
+          <div className="seat-inspector">
+            {hoveredSeat ? (
+              <>
+                <div className="row" style={{ gap: 10 }}>
+                  <span className="mono" style={{ fontWeight: 600, color: 'var(--accent)' }}>
+                    Seat {hoveredSeat.seatCode}
+                  </span>
+                  <span className="pill">{hoveredSeat.section}</span>
+                  <span className="subtle mono">v{hoveredSeat.version}</span>
+                </div>
+                <div className="row" style={{ gap: 10 }}>
+                  <span className="mono" style={{ fontWeight: 500 }}>
+                    {formatMoney(hoveredSeat.priceCents, selectedEvent?.currency)}
+                  </span>
+                  <span
+                    className={`pill ${
+                      hoveredSeat.status === 'AVAILABLE'
+                        ? 'ok'
+                        : hoveredSeat.status === 'HELD'
+                        ? 'warn'
+                        : ''
+                    }`}
+                  >
+                    {hoveredSeat.status}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <span className="subtle">Hover any seat to inspect section, price, and lock version</span>
+            )}
           </div>
 
           <div className="legend">
@@ -472,7 +521,7 @@ export function VenueBookingView({
         </div>
 
         <aside className="sticky-col">
-          <div className="panel panel-tight">
+          <div className="panel panel-tight checkout-card">
             <div className="panel-head" style={{ marginBottom: 10 }}>
               <h3 style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <CreditCard size={15} strokeWidth={1.6} />

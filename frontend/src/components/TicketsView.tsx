@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Lock, Printer, RefreshCw, ShieldCheck, Ticket } from 'lucide-react';
 import { ApiError, api, formatTimeShort } from '../api';
 import type { TicketView } from '../types';
+import { EventArtwork } from './EventArtwork';
 
 interface Props {
   activeUserId: string;
@@ -84,12 +85,12 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
       )}
 
       {!error && tickets.length === 0 && !loading ? (
-        <div className="panel" style={{ textAlign: 'center', padding: '48px 24px' }}>
-          <Ticket size={28} strokeWidth={1.4} style={{ color: 'var(--text-3)', marginBottom: 10 }} />
-          <div style={{ fontSize: 15, fontWeight: 500, marginBottom: 6 }}>
+        <div className="panel" style={{ textAlign: 'center', padding: '56px 24px' }}>
+          <Ticket size={30} strokeWidth={1.4} style={{ color: 'var(--text-3)', marginBottom: 12 }} />
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, marginBottom: 6 }}>
             No issued tickets for <span className="mono">{lookupId || 'this account'}</span>
           </div>
-          <p className="muted" style={{ margin: '0 auto 18px', maxWidth: 420 }}>
+          <p className="muted" style={{ margin: '0 auto 20px', maxWidth: 420 }}>
             Hold and confirm a seat in any live event — the outbox worker automatically issues a verified digital pass.
           </p>
           <button className="btn btn-primary" onClick={onGoToEvents}>
@@ -107,41 +108,52 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
             });
             return (
               <div className="boarding-pass" key={t.id}>
-                <div className="boarding-main">
-                  <div className="row" style={{ justifyContent: 'space-between' }}>
-                    <span className="pill ok">
-                      <ShieldCheck size={12} strokeWidth={1.6} />
-                      Confirmed
-                    </span>
-                    <span className="mono subtle">{t.ticketCode}</span>
+                <div className="boarding-left">
+                  <div className="boarding-banner">
+                    <EventArtwork
+                      slug={t.eventName.toLowerCase()}
+                      category="CONCERT"
+                      alt={t.eventName}
+                      className="boarding-banner-img"
+                    />
+                    <div className="boarding-banner-scrim" aria-hidden="true" />
+                    <div className="boarding-banner-top">
+                      <span className="pill ok">
+                        <ShieldCheck size={12} strokeWidth={1.7} />
+                        Confirmed
+                      </span>
+                      <span className="pill glass mono" style={{ fontSize: 10 }}>
+                        {t.ticketCode}
+                      </span>
+                    </div>
                   </div>
 
-                  <div>
-                    <div style={{ fontSize: 16, fontWeight: 600, letterSpacing: '-0.015em' }}>
-                      {t.eventName}
+                  <div className="boarding-main">
+                    <div>
+                      <div className="boarding-title">{t.eventName}</div>
+                      <div className="subtle" style={{ marginTop: 3 }}>
+                        Issued {formatTimeShort(t.issuedAt)}
+                      </div>
                     </div>
-                    <div className="subtle" style={{ marginTop: 2 }}>
-                      Issued {formatTimeShort(t.issuedAt)}
-                    </div>
-                  </div>
 
-                  <div className="boarding-fields">
-                    <div>
-                      <div className="subtle">Seat</div>
-                      <div className="mono" style={{ fontSize: 16, fontWeight: 600, color: 'var(--accent)' }}>
-                        {t.seatCode}
+                    <div className="boarding-fields">
+                      <div>
+                        <div className="subtle">Seat</div>
+                        <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--accent)' }}>
+                          {t.seatCode}
+                        </div>
                       </div>
-                    </div>
-                    <div>
-                      <div className="subtle">Holder</div>
-                      <div className="mono" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {t.userId}
+                      <div>
+                        <div className="subtle">Holder</div>
+                        <div className="mono" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 3 }}>
+                          {t.userId}
+                        </div>
                       </div>
-                    </div>
-                    <div>
-                      <div className="subtle">Reservation</div>
-                      <div className="mono" style={{ fontSize: 12 }}>
-                        {t.reservationId.slice(0, 8)}
+                      <div>
+                        <div className="subtle">Reservation</div>
+                        <div className="mono" style={{ fontSize: 12, marginTop: 3 }}>
+                          {t.reservationId.slice(0, 8)}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -149,9 +161,9 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
 
                 <div className="boarding-stub">
                   <div className="qr-frame">
-                    <QRCodeSVG value={qrPayload} size={84} level="M" />
+                    <QRCodeSVG value={qrPayload} size={92} level="M" />
                   </div>
-                  <div className="mono subtle" style={{ fontSize: 10 }}>
+                  <div className="mono subtle" style={{ fontSize: 10, letterSpacing: '0.08em' }}>
                     SCAN AT GATE
                   </div>
                 </div>
