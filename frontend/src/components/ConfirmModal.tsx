@@ -37,8 +37,8 @@ export function ConfirmModal({
       >
         <div className="row" style={{ gap: 10, marginBottom: 10, flexWrap: 'nowrap' }}>
           <AlertTriangle
-            size={20}
-            strokeWidth={1.6}
+            size={18}
+            strokeWidth={1.5}
             style={{ color: danger ? 'var(--bad)' : 'var(--warn)', flexShrink: 0 }}
           />
           <h2 id="confirm-modal-title" style={{ margin: 0, fontSize: 16 }}>

@@ -5,8 +5,6 @@ import {
   MapPin,
   Plus,
   Search,
-  ShieldCheck,
-  Terminal,
   Users,
 } from 'lucide-react';
 import { formatDateShort, formatMoney } from '../api';
@@ -26,7 +24,7 @@ const CATEGORIES = ['ALL', 'CONCERT', 'FESTIVAL', 'SPORTS', 'WORKSHOP'];
 
 type SortMode = 'soonest' | 'price_asc' | 'availability';
 
-function statusPillClass(status: string): string {
+function statusDotClass(status: string): string {
   if (status === 'LIVE') return 'ok';
   if (status === 'SCHEDULED') return 'warn';
   if (status === 'SOLD_OUT') return 'bad';
@@ -38,7 +36,7 @@ function statusLabel(status: string): string {
   if (status === 'SCHEDULED') return 'Upcoming';
   if (status === 'SOLD_OUT') return 'Sold out';
   if (status === 'ENDED') return 'Ended';
-  return status.replace('_', ' ');
+  return status.charAt(0) + status.slice(1).toLowerCase().replace(/_/g, ' ');
 }
 
 export function EventsCatalogView({
@@ -66,7 +64,6 @@ export function EventsCatalogView({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = events.filter((e) => {
-      // Avoid repeating the hero event inside the default unfiltered catalog grid.
       if (!isFiltering && featured && e.id === featured.id) return false;
       if (category !== 'ALL' && e.category !== category) return false;
       if (!q) return true;
@@ -89,9 +86,8 @@ export function EventsCatalogView({
 
   return (
     <div>
-      {/* Full-bleed atmospheric hero */}
       {featured && (
-        <section className="hero-fullbleed" aria-label="Featured live drop">
+        <section className="hero-fullbleed" aria-label="Featured live event">
           <EventArtwork
             slug={featured.slug}
             category={featured.category}
@@ -103,32 +99,29 @@ export function EventsCatalogView({
 
           <div className="container hero-inner">
             <div className="hero-content">
-              <div className="row">
-                <span className="pill accent">Featured drop</span>
-                <span className="pill glass">
-                  <span className={`dot ${featured.status === 'LIVE' ? 'ok' : featured.status === 'SCHEDULED' ? 'warn' : 'bad'}`} />
-                  {statusLabel(featured.status)}
-                </span>
+              <div className="hero-eyebrow">
+                <span className={`dot ${statusDotClass(featured.status)}`} />
+                <span>{statusLabel(featured.status)} · {featured.category.charAt(0) + featured.category.slice(1).toLowerCase()}</span>
               </div>
 
               <h1 className="hero-title">{featured.name}</h1>
 
               <p className="hero-desc">
                 {featured.description ||
-                  'Limited-release drop backed by PostgreSQL fencing tokens and a FIFO waiting room.'}
+                  'High-demand seat release backed by PostgreSQL fencing tokens and a FIFO waiting room.'}
               </p>
 
               <div className="hero-meta">
                 <span>
-                  <MapPin size={15} strokeWidth={1.6} />
+                  <MapPin size={16} strokeWidth={1.5} />
                   {featured.venue}
                 </span>
                 <span>
-                  <Calendar size={15} strokeWidth={1.6} />
+                  <Calendar size={16} strokeWidth={1.5} />
                   {formatDateShort(featured.startsAt)}
                 </span>
                 <span>
-                  <Users size={15} strokeWidth={1.6} />
+                  <Users size={16} strokeWidth={1.5} />
                   Up to {featured.maxSeatsPerUser} {featured.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per account
                 </span>
               </div>
@@ -136,29 +129,24 @@ export function EventsCatalogView({
               <div className="hero-actions">
                 <button className="btn btn-primary btn-lg" onClick={() => onOpenEvent(featured.id)}>
                   Book seats
-                  <ArrowRight size={16} strokeWidth={1.9} />
+                  <ArrowRight size={16} strokeWidth={1.5} />
                 </button>
-                <button className="btn btn-glass btn-lg" onClick={() => onOpenChaos(featured.id)}>
-                  <Terminal size={15} strokeWidth={1.7} />
-                  Stress test drop
+                <button className="btn btn-quiet btn-lg" onClick={() => onOpenChaos(featured.id)}>
+                  Open Chaos Lab
                 </button>
               </div>
             </div>
 
-            <aside className="hero-stat-strip" aria-label="Live availability">
+            <aside className="hero-stat-strip" aria-label="Live inventory">
               <div className="row" style={{ justifyContent: 'space-between' }}>
-                <span className="subtle">Live inventory</span>
+                <span className="subtle">Available seats</span>
                 {stats !== null && (
-                  <span
-                    className={`pill ${stats.oversoldSeats === 0 ? 'ok' : 'bad'}`}
-                    style={{ height: 20, fontSize: 10 }}
-                  >
-                    <ShieldCheck size={11} strokeWidth={1.7} />
+                  <span className={`status-text mono ${stats.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
                     {stats.oversoldSeats} oversold
                   </span>
                 )}
               </div>
-              <div className="stat-value ok mono" style={{ fontSize: 32 }}>
+              <div className="stat-value ok mono">
                 {featured.availableSeats}
                 <span style={{ fontSize: 14, color: 'var(--text-3)' }}> / {featured.totalSeats}</span>
               </div>
@@ -172,12 +160,12 @@ export function EventsCatalogView({
                 className="row"
                 style={{
                   justifyContent: 'space-between',
-                  paddingTop: 10,
-                  borderTop: '1px solid rgba(255,255,255,0.1)',
-                  fontSize: 12.5,
+                  paddingTop: 12,
+                  borderTop: '1px solid var(--border)',
+                  fontSize: 13,
                 }}
               >
-                <span className="subtle">Tickets from</span>
+                <span className="subtle">From</span>
                 <span className="mono" style={{ fontWeight: 500 }}>
                   {formatMoney(featured.minPriceCents, featured.currency)}
                 </span>
@@ -187,16 +175,15 @@ export function EventsCatalogView({
         </section>
       )}
 
-      {/* Main Catalog */}
       <section className="container catalog-body">
         <div className="section-header-row">
           <div>
             <h2 className="section-heading">Upcoming releases</h2>
             <p className="section-sub">
-              Real-time seat availability synced over Server-Sent Events
+              Live seat counts synced over Server-Sent Events
             </p>
           </div>
-          <span className="subtle mono">{filtered.length} events</span>
+          <span className="subtle mono">{filtered.length} showing</span>
         </div>
 
         <div className="filter-bar">
@@ -218,23 +205,23 @@ export function EventsCatalogView({
               onChange={(e) => setSortBy(e.target.value as SortMode)}
               aria-label="Sort events"
             >
-              <option value="soonest">Sort: Soonest</option>
-              <option value="price_asc">Sort: Lowest price</option>
-              <option value="availability">Sort: Most seats</option>
+              <option value="soonest">Soonest</option>
+              <option value="price_asc">Lowest price</option>
+              <option value="availability">Most seats</option>
             </select>
-            <div style={{ position: 'relative', width: 236, maxWidth: '100%' }}>
+            <div style={{ position: 'relative', width: 224, maxWidth: '100%' }}>
               <Search
-                size={14}
-                strokeWidth={1.6}
-                style={{ position: 'absolute', left: 11, top: 11, color: 'var(--text-3)' }}
+                size={16}
+                strokeWidth={1.5}
+                style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-3)' }}
               />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search events or venues"
+                placeholder="Search"
                 aria-label="Search events or venues"
-                style={{ width: '100%', paddingLeft: 34 }}
+                style={{ width: '100%', paddingLeft: 36 }}
               />
             </div>
           </div>
@@ -247,11 +234,10 @@ export function EventsCatalogView({
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="panel" style={{ textAlign: 'center', padding: '52px 24px' }}>
-            <Search size={24} strokeWidth={1.5} style={{ color: 'var(--text-3)', marginBottom: 10 }} />
-            <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>No matching events</div>
+          <div className="panel" style={{ textAlign: 'center', padding: '48px 24px' }}>
+            <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 8 }}>No matching events</div>
             <p className="muted" style={{ margin: '0 auto 16px', maxWidth: 360 }}>
-              No releases matched your current category or search filter.
+              No releases matched your current filter or search term.
             </p>
             <button
               className="btn btn-sm"
@@ -283,9 +269,9 @@ export function EventsCatalogView({
                     />
                     <div className="event-poster-scrim" aria-hidden="true" />
                     <div className="event-poster-badges">
-                      <span className="pill glass">{ev.category.charAt(0) + ev.category.slice(1).toLowerCase()}</span>
-                      <span className={`pill ${statusPillClass(ev.status)}`}>
-                        <span className={`dot ${ev.status === 'LIVE' ? 'ok' : ev.status === 'SCHEDULED' ? 'warn' : 'bad'}`} />
+                      <span className="tag">{ev.category.charAt(0) + ev.category.slice(1).toLowerCase()}</span>
+                      <span className={`tag ${statusDotClass(ev.status)}`}>
+                        <span className={`dot ${statusDotClass(ev.status)}`} />
                         {statusLabel(ev.status)}
                       </span>
                     </div>
@@ -294,22 +280,22 @@ export function EventsCatalogView({
                   <div className="event-card-body">
                     <div>
                       <h3>{ev.name}</h3>
-                      <div className="subtle" style={{ marginTop: 3 }}>{ev.organizer}</div>
+                      <div className="subtle" style={{ marginTop: 4 }}>{ev.organizer}</div>
                     </div>
 
                     <div className="event-card-meta">
                       <span>
-                        <MapPin size={13} strokeWidth={1.6} />
+                        <MapPin size={16} strokeWidth={1.5} />
                         {ev.venue}
                       </span>
                       <span>
-                        <Calendar size={13} strokeWidth={1.6} />
+                        <Calendar size={16} strokeWidth={1.5} />
                         {formatDateShort(ev.startsAt)}
                       </span>
                     </div>
 
                     <div>
-                      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
                         <span className="subtle">Remaining seats</span>
                         <span className="mono" style={{ fontSize: 12 }}>
                           {ev.availableSeats} / {ev.totalSeats}
@@ -331,7 +317,7 @@ export function EventsCatalogView({
                         </div>
                       </div>
                       <button
-                        className={`btn btn-sm ${soldOut ? '' : 'btn-primary'}`}
+                        className="btn btn-sm"
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpenEvent(ev.id);
@@ -345,50 +331,26 @@ export function EventsCatalogView({
               );
             })}
 
-            {/* Balances the 3-column grid on default view when the featured event sits in the hero */}
             {!isFiltering && filtered.length % 3 === 2 && (
-              <article
-                className="event-card"
-                onClick={onOpenOrganizer}
-                style={{
-                  borderStyle: 'dashed',
-                  borderColor: 'rgba(255,255,255,0.16)',
-                  background: 'transparent',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  textAlign: 'center',
-                  padding: '36px 28px',
-                  gap: 14,
-                }}
-              >
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 12,
-                    background: 'var(--accent-soft)',
-                    border: '1px solid var(--accent-border)',
-                    color: 'var(--accent)',
-                    display: 'grid',
-                    placeItems: 'center',
-                  }}
-                >
-                  <Plus size={20} strokeWidth={1.8} />
-                </div>
+              <article className="host-card" onClick={onOpenOrganizer}>
+                <Plus size={18} strokeWidth={1.5} style={{ color: 'var(--text-2)' }} />
                 <div>
-                  <h3 style={{ marginBottom: 6 }}>Launch your own drop</h3>
-                  <p className="muted" style={{ margin: 0, maxWidth: 240 }}>
-                    Create a tiered seating map with VIP, Gold, and Silver rows in Organizer Studio.
+                  <h3 style={{ margin: '0 0 8px', fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 500 }}>
+                    Publish an event
+                  </h3>
+                  <p className="muted" style={{ margin: 0, maxWidth: 260 }}>
+                    Configure VIP, Gold, and Silver rows with live seating preview in Organizer studio.
                   </p>
                 </div>
                 <button
                   className="btn btn-sm"
+                  style={{ marginTop: 4 }}
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenOrganizer();
                   }}
                 >
-                  Open Organizer Studio
+                  Open studio
                 </button>
               </article>
             )}
@@ -396,25 +358,21 @@ export function EventsCatalogView({
         )}
       </section>
 
-      {/* Live PostgreSQL Telemetry Proof Band (zero hardcoded metrics) */}
       {stats && (
-        <section className="proof-section" aria-label="Live database telemetry">
+        <section className="proof-section" aria-label="Live database metrics">
           <div className="container proof-grid">
             <div>
-              <span className="pill accent">
-                <ShieldCheck size={12} strokeWidth={1.7} />
-                Live from PostgreSQL
-              </span>
-              <h2 className="proof-title">Built to stay exact when thousands click at once.</h2>
-              <p className="page-desc" style={{ marginBottom: 22 }}>
-                Every metric on the right is queried directly from PostgreSQL across {stats.totalEvents} events and {stats.simulationRuns} persisted simulation {stats.simulationRuns === 1 ? 'run' : 'runs'}. No cached claims, no static placeholders.
+              <div className="subtle mono">Live from PostgreSQL</div>
+              <h2 className="proof-title">Built to stay exact when thousands click at once</h2>
+              <p className="page-desc" style={{ marginBottom: 24 }}>
+                Every figure on the right is queried directly from PostgreSQL across {stats.totalEvents} events and {stats.simulationRuns} saved simulation {stats.simulationRuns === 1 ? 'run' : 'runs'}.
               </p>
               <button
-                className="btn btn-primary"
+                className="btn btn-quiet"
                 onClick={() => featured && onOpenChaos(featured.id)}
               >
-                Inspect in Chaos Lab
-                <ArrowRight size={15} strokeWidth={1.8} />
+                Inspect Chaos Lab
+                <ArrowRight size={16} strokeWidth={1.5} />
               </button>
             </div>
 
@@ -450,7 +408,7 @@ export function EventsCatalogView({
               <div className="proof-stat">
                 <div className="proof-num">{stats.ticketsIssued}</div>
                 <div className="proof-lbl">
-                  Tickets issued · {stats.totalDuplicateReplays} replays · {stats.totalCrashesRecovered} crashes recovered
+                  Tickets issued · {stats.totalDuplicateReplays} replays · {stats.totalCrashesRecovered} recoveries
                 </div>
               </div>
             </div>

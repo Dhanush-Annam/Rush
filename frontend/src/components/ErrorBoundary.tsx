@@ -34,7 +34,7 @@ export class ErrorBoundary extends Component<Props, State> {
           }}
         >
           <div className="panel" style={{ maxWidth: 460, textAlign: 'center', padding: 32 }}>
-            <AlertTriangle size={28} strokeWidth={1.6} style={{ color: 'var(--bad)', marginBottom: 12 }} />
+            <AlertTriangle size={24} strokeWidth={1.5} style={{ color: 'var(--bad)', marginBottom: 12 }} />
             <h1 style={{ margin: '0 0 8px', fontSize: 18 }}>Something went wrong</h1>
             <p className="muted" style={{ margin: '0 0 16px' }}>
               {this.state.error.message || 'An unexpected rendering error occurred.'}
@@ -47,7 +47,7 @@ export class ErrorBoundary extends Component<Props, State> {
                   window.location.assign('/');
                 }}
               >
-                <RotateCcw size={14} strokeWidth={1.7} />
+                <RotateCcw size={16} strokeWidth={1.5} />
                 Reload Rush
               </button>
             </div>

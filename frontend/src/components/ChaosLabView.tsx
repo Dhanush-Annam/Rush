@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, Lock, Play, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Download, Lock, Play, RotateCcw } from 'lucide-react';
 import { ApiError, api } from '../api';
 import type { EventSummary, HoldStrategy, ScenarioType, SimulationResult, UserView } from '../types';
 import { ConfirmModal } from './ConfirmModal';
@@ -27,18 +27,40 @@ interface Props {
 const SCENARIOS: { id: ScenarioType; title: string; desc: string }[] = [
   { id: 'STAMPEDE_ALL_SEATS', title: 'Stampede burst', desc: 'Virtual users compete across all seats' },
   { id: 'HOT_SEAT_CONTENTION', title: 'Hot seat A1', desc: 'All virtual users hit the same seat' },
-  { id: 'PAYMENT_FAILURES', title: 'Payment failures', desc: 'Configurable declines release holds cleanly' },
+  { id: 'PAYMENT_FAILURES', title: 'Payment failures', desc: 'Declines release holds cleanly' },
   { id: 'DUPLICATE_WEBHOOKS', title: 'Duplicate webhooks', desc: 'Concurrent identical payment callbacks' },
-  { id: 'CRASH_AFTER_COMMIT', title: 'Post-commit crash', desc: 'HTTP 500 after DB commit + idempotent replay' },
+  { id: 'CRASH_AFTER_COMMIT', title: 'Crash after commit', desc: 'HTTP 500 after commit with replay' },
 ];
+
+const SCENARIO_LABEL: Record<ScenarioType, string> = {
+  STAMPEDE_ALL_SEATS: 'Stampede all seats',
+  HOT_SEAT_CONTENTION: 'Hot seat contention',
+  PAYMENT_FAILURES: 'Payment failures',
+  DUPLICATE_WEBHOOKS: 'Duplicate webhooks',
+  CRASH_AFTER_COMMIT: 'Crash after commit',
+};
+
+const STRATEGY_LABEL: Record<HoldStrategy, string> = {
+  POSTGRES_CONDITIONAL: 'PG conditional CTE',
+  POSTGRES_PESSIMISTIC: 'PG pessimistic lock',
+  REDIS_GATE_POSTGRES: 'Redis gate + PG',
+};
 
 const STRATEGY_SHORT: Record<HoldStrategy, string> = {
   POSTGRES_CONDITIONAL: 'PG CTE',
-  POSTGRES_PESSIMISTIC: 'PG Lock',
-  REDIS_GATE_POSTGRES: 'Redis+PG',
+  POSTGRES_PESSIMISTIC: 'PG lock',
+  REDIS_GATE_POSTGRES: 'Redis + PG',
 };
 
-export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, chaosEnabled, onOpenAuth, onRefresh }: Props) {
+export function ChaosLabView({
+  events,
+  selectedEventId,
+  onSelectEvent,
+  user,
+  chaosEnabled,
+  onOpenAuth,
+  onRefresh,
+}: Props) {
   const [scenario, setScenario] = useState<ScenarioType>('STAMPEDE_ALL_SEATS');
   const [strategy, setStrategy] = useState<HoldStrategy>('REDIS_GATE_POSTGRES');
   const [virtualUsers, setVirtualUsers] = useState(500);
@@ -87,13 +109,26 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
       .slice(0, 8)
       .reverse()
       .map((r, i) => ({
+        runId: r.runId,
         label: `${STRATEGY_SHORT[r.strategy]} #${i + 1}`,
+        strategy: STRATEGY_LABEL[r.strategy],
+        scenario: SCENARIO_LABEL[r.scenario],
         p50: r.p50LatencyMs,
         p95: r.p95LatencyMs,
         p99: r.p99LatencyMs,
         rps: Math.round(r.requestsPerSecond),
       }));
   }, [filteredHistory]);
+
+  const rankedThroughput = useMemo(() => {
+    const sorted = [...chartData].sort((a, b) => b.rps - a.rps).slice(0, 6);
+    const maxRps = Math.max(1, sorted[0]?.rps ?? 1);
+    return sorted.map((item, idx) => ({
+      ...item,
+      pct: Math.max(4, Math.round((item.rps / maxRps) * 100)),
+      isLead: idx === 0,
+    }));
+  }, [chartData]);
 
   async function handleRun() {
     setRunning(true);
@@ -145,15 +180,15 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
   if (!isAdmin) {
     return (
       <div className="gate-card">
-        <Lock size={28} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 14 }} />
+        <Lock size={24} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 16 }} />
         <h1 className="page-title" style={{ fontSize: 24, marginBottom: 8 }}>
           Chaos &amp; concurrency lab
         </h1>
-        <p className="muted" style={{ margin: '0 auto 22px', maxWidth: 420, fontSize: 13.5, lineHeight: 1.6 }}>
-          Bounded virtual-thread stress tests and event resets mutate live inventory and are restricted to authenticated <span className="mono">ADMIN</span> sessions with audit logging.
+        <p className="muted" style={{ margin: '0 auto 24px', maxWidth: 420, fontSize: 14, lineHeight: 1.6 }}>
+          Bounded virtual-thread stress tests and event resets mutate live inventory and require an authenticated admin session with audit logging.
         </p>
         <button className="btn btn-primary" onClick={onOpenAuth}>
-          <Lock size={14} strokeWidth={1.7} />
+          <Lock size={16} strokeWidth={1.5} />
           Sign in as organizer
         </button>
       </div>
@@ -168,28 +203,39 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
         <div>
           <h1 className="page-title">Chaos &amp; concurrency lab</h1>
           <p className="page-desc">
-            Executes bounded Java 21 virtual-thread bursts directly against PostgreSQL, Redis, and the transactional outbox. History persists in Postgres.
+            Runs bounded Java 21 virtual-thread bursts against PostgreSQL, Redis, and the transactional outbox, with run history persisted in PostgreSQL.
           </p>
         </div>
         <div className="header-actions">
           <button className="btn" onClick={exportJson} disabled={history.length === 0}>
-            <Download size={14} strokeWidth={1.6} />
+            <Download size={16} strokeWidth={1.5} />
             Export JSON
           </button>
-          <button className="btn btn-danger" onClick={() => setConfirmResetOpen(true)} disabled={running || !selectedEventId || !chaosEnabled}>
-            <RotateCcw size={14} strokeWidth={1.6} />
+          <button
+            className="btn btn-danger"
+            onClick={() => setConfirmResetOpen(true)}
+            disabled={running || !selectedEventId || !chaosEnabled}
+          >
+            <RotateCcw size={16} strokeWidth={1.5} />
             Reset event
           </button>
-          <button className="btn btn-primary" onClick={handleRun} disabled={running || !selectedEventId || !chaosEnabled}>
-            <Play size={14} strokeWidth={1.8} />
-            {running ? 'Running burst...' : 'Run scenario'}
+          <button
+            className="btn btn-primary"
+            onClick={handleRun}
+            disabled={running || !selectedEventId || !chaosEnabled}
+          >
+            <Play size={16} strokeWidth={1.5} />
+            {running ? 'Running burst' : 'Run scenario'}
           </button>
         </div>
       </div>
 
       {!chaosEnabled && (
         <div className="notice warn" role="status">
-          Chaos simulations and event resets are disabled by server configuration (<span className="mono">rush.chaos.enabled=false</span>). Persisted run history remains readable below.
+          <span>
+            Chaos simulations and event resets are disabled by server configuration (
+            <span className="mono">rush.chaos.enabled=false</span>). Persisted run history remains readable below.
+          </span>
         </div>
       )}
 
@@ -222,13 +268,13 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
           <div className="field">
             <label htmlFor="chaos-strategy">Locking strategy</label>
             <select id="chaos-strategy" value={strategy} onChange={(e) => setStrategy(e.target.value as HoldStrategy)}>
-              <option value="POSTGRES_CONDITIONAL">POSTGRES_CONDITIONAL (CTE)</option>
-              <option value="POSTGRES_PESSIMISTIC">POSTGRES_PESSIMISTIC (FOR UPDATE)</option>
-              <option value="REDIS_GATE_POSTGRES">REDIS_GATE_POSTGRES (Fast-fail gate)</option>
+              <option value="POSTGRES_CONDITIONAL">PG conditional CTE</option>
+              <option value="POSTGRES_PESSIMISTIC">PG pessimistic lock (FOR UPDATE)</option>
+              <option value="REDIS_GATE_POSTGRES">Redis gate + PG</option>
             </select>
           </div>
 
-          <div className="field" style={{ width: 115 }}>
+          <div className="field" style={{ width: 120 }}>
             <label htmlFor="chaos-vus">Virtual users</label>
             <input
               id="chaos-vus"
@@ -242,7 +288,7 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
           </div>
 
           {scenario === 'PAYMENT_FAILURES' && (
-            <div className="field" style={{ width: 110 }}>
+            <div className="field" style={{ width: 112 }}>
               <label htmlFor="chaos-fail">Failure %</label>
               <input
                 id="chaos-fail"
@@ -257,7 +303,7 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
           )}
 
           {scenario === 'DUPLICATE_WEBHOOKS' && (
-            <div className="field" style={{ width: 125 }}>
+            <div className="field" style={{ width: 128 }}>
               <label htmlFor="chaos-dup">Webhook copies</label>
               <input
                 id="chaos-dup"
@@ -272,18 +318,23 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
           )}
         </div>
 
-        {error && <div className="notice bad" role="alert" style={{ marginTop: 12, marginBottom: 0 }}>{error}</div>}
+        {error && (
+          <div className="notice bad" role="alert" style={{ marginTop: 12, marginBottom: 0 }}>
+            {error}
+          </div>
+        )}
       </div>
 
       {latest && (
         <>
-          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
             <span className="muted">
-              Latest run: <strong style={{ color: 'var(--text-1)' }}>{eventNameById.get(latest.eventId) ?? 'Event'}</strong> ·{' '}
-              <span className="mono">{latest.scenario}</span> · <span className="mono">{STRATEGY_SHORT[latest.strategy]}</span> ({latest.virtualUsers} VUs)
+              Latest run: <strong style={{ color: 'var(--text-1)', fontWeight: 500 }}>{eventNameById.get(latest.eventId) ?? 'Event'}</strong> ·{' '}
+              {SCENARIO_LABEL[latest.scenario]} · {STRATEGY_LABEL[latest.strategy]} ({latest.virtualUsers} VUs)
             </span>
-            <span className={`pill ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
-              {latest.oversoldSeats === 0 ? 'Invariant held · 0 oversold' : `${latest.oversoldSeats} oversold`}
+            <span className={`status-text ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
+              <span className={`dot ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`} />
+              {latest.oversoldSeats === 0 ? '0 oversold' : `${latest.oversoldSeats} oversold`}
             </span>
           </div>
           <div className="stat-ribbon">
@@ -303,7 +354,10 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
             </div>
             <div className="stat-cell">
               <span className="stat-label">P95 latency</span>
-              <span className="stat-value">{latest.p95LatencyMs.toFixed(1)}<span className="subtle"> ms</span></span>
+              <span className="stat-value">
+                {latest.p95LatencyMs.toFixed(1)}
+                <span className="subtle"> ms</span>
+              </span>
               <span className="stat-sub mono">P99 {latest.p99LatencyMs.toFixed(1)} ms</span>
             </div>
             <div className="stat-cell">
@@ -318,7 +372,7 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
             </div>
             <div className="stat-cell">
               <span className="stat-label">Tickets issued</span>
-              <span className="stat-value accent">{latest.ticketsIssued}</span>
+              <span className="stat-value">{latest.ticketsIssued}</span>
               <span className="stat-sub">{latest.confirmedBookings} confirmed</span>
             </div>
           </div>
@@ -333,38 +387,50 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
               className={`filter-pill ${chartScenarioFilter === f ? 'active' : ''}`}
               onClick={() => setChartScenarioFilter(f)}
             >
-              {f === 'ALL' ? 'All scenarios' : f.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}
+              {f === 'ALL' ? 'All scenarios' : SCENARIO_LABEL[f]}
             </button>
           ))}
         </div>
-        <span className="subtle mono">{filteredHistory.length} matching runs</span>
+        <span className="subtle mono">{filteredHistory.length} runs</span>
       </div>
 
       {chartData.length > 0 && (
-        <div className="charts-grid">
+        <div className="charts-asymmetric">
           <div className="panel">
             <div className="panel-head">
-              <h2>Latency distribution (ms)</h2>
-              <span className="subtle">Last {chartData.length} persisted runs</span>
+              <h2>Latency comparison (ms)</h2>
+              <span className="subtle mono">Last {chartData.length} runs</span>
             </div>
-            <div style={{ width: '100%', height: 240 }}>
+            <div style={{ width: '100%', height: 300 }}>
               <ResponsiveContainer>
-                <BarChart data={chartData}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fill: '#8b949e', fontSize: 11 }} />
-                  <YAxis tick={{ fill: '#8b949e', fontSize: 11 }} />
+                <BarChart data={chartData} barGap={4}>
+                  <CartesianGrid stroke="rgba(244,244,246,0.06)" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: '#8c8e97', fontSize: 12, fontFamily: 'JetBrains Mono, monospace' }}
+                    axisLine={{ stroke: 'rgba(244,244,246,0.08)' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: '#8c8e97', fontSize: 12, fontFamily: 'JetBrains Mono, monospace' }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={48}
+                  />
                   <Tooltip
+                    cursor={{ fill: 'rgba(244,244,246,0.04)' }}
                     contentStyle={{
-                      background: '#181c25',
-                      border: '1px solid rgba(255,255,255,0.14)',
-                      borderRadius: 6,
+                      background: '#19191c',
+                      border: '1px solid rgba(244,244,246,0.14)',
+                      borderRadius: 8,
                       fontSize: 12,
+                      color: '#ededf0',
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="p50" name="P50" fill="#3fb96c" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="p95" name="P95" fill="#e5a93c" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="p99" name="P99" fill="#e05252" radius={[3, 3, 0, 0]} />
+                  <Legend wrapperStyle={{ fontSize: 12, color: '#b0b1b8' }} />
+                  <Bar dataKey="p50" name="P50" fill="#555863" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="p95" name="P95" fill="#e8ac3c" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="p99" name="P99" fill="#9c6662" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -372,26 +438,35 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
 
           <div className="panel">
             <div className="panel-head">
-              <h2>Throughput comparison (RPS)</h2>
-              <span className="subtle">Higher is better</span>
+              <h2>Strategy throughput</h2>
+              <span className="subtle">Req/s ranked</span>
             </div>
-            <div style={{ width: '100%', height: 240 }}>
-              <ResponsiveContainer>
-                <BarChart data={chartData}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fill: '#8b949e', fontSize: 11 }} />
-                  <YAxis tick={{ fill: '#8b949e', fontSize: 11 }} />
-                  <Tooltip
-                    contentStyle={{
-                      background: '#181c25',
-                      border: '1px solid rgba(255,255,255,0.14)',
-                      borderRadius: 6,
-                      fontSize: 12,
-                    }}
-                  />
-                  <Bar dataKey="rps" name="Req/s" fill="#e5a93c" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="throughput-list">
+              {rankedThroughput.map((item) => (
+                <div className="throughput-item" key={item.runId}>
+                  <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+                    <span style={{ fontSize: 13, color: item.isLead ? 'var(--text-1)' : 'var(--text-2)' }}>
+                      {item.label}
+                    </span>
+                    <span
+                      className="mono"
+                      style={{
+                        fontSize: 13,
+                        fontWeight: item.isLead ? 500 : 400,
+                        color: item.isLead ? 'var(--accent)' : 'var(--text-2)',
+                      }}
+                    >
+                      {item.rps.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="progress-track">
+                    <div
+                      className={`progress-fill ${item.isLead ? 'accent' : 'neutral'}`}
+                      style={{ width: `${item.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -400,13 +475,10 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
       <div className="panel">
         <div className="panel-head">
           <h2>Persisted run history</h2>
-          <span className="pill ok">
-            <ShieldCheck size={12} strokeWidth={1.6} />
-            {history.length} saved in PostgreSQL
-          </span>
+          <span className="subtle mono">{history.length} saved in PostgreSQL</span>
         </div>
         {history.length === 0 ? (
-          <div className="muted">No persisted runs yet. Click "Run scenario" above to generate real telemetry.</div>
+          <div className="muted">No persisted runs yet. Run a scenario above to generate telemetry</div>
         ) : (
           <div className="table-wrap">
             <table>
@@ -422,24 +494,25 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
                   <th className="num">Holds</th>
                   <th className="num">Replays</th>
                   <th className="num">Tickets</th>
-                  <th>Oversold</th>
+                  <th className="num">Oversold</th>
                 </tr>
               </thead>
-              <tbody className="mono">
+              <tbody>
                 {history.map((r) => (
                   <tr key={r.runId}>
-                    <td>{r.scenario}</td>
-                    <td>{STRATEGY_SHORT[r.strategy]}</td>
-                    <td className="num">{r.virtualUsers}</td>
-                    <td className="num">{Math.round(r.requestsPerSecond).toLocaleString()}</td>
-                    <td className="num">{r.p50LatencyMs.toFixed(1)}</td>
-                    <td className="num">{r.p95LatencyMs.toFixed(1)}</td>
-                    <td className="num">{r.p99LatencyMs.toFixed(1)}</td>
-                    <td className="num">{r.successfulHolds}</td>
-                    <td className="num">{r.duplicateReplays}</td>
-                    <td className="num">{r.ticketsIssued}</td>
-                    <td>
-                      <span className={`pill ${r.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
+                    <td title={r.scenario}>{SCENARIO_LABEL[r.scenario]}</td>
+                    <td title={r.strategy}>{STRATEGY_LABEL[r.strategy]}</td>
+                    <td className="num mono">{r.virtualUsers}</td>
+                    <td className="num mono">{Math.round(r.requestsPerSecond).toLocaleString()}</td>
+                    <td className="num mono">{r.p50LatencyMs.toFixed(1)}</td>
+                    <td className="num mono">{r.p95LatencyMs.toFixed(1)}</td>
+                    <td className="num mono">{r.p99LatencyMs.toFixed(1)}</td>
+                    <td className="num mono">{r.successfulHolds}</td>
+                    <td className="num mono">{r.duplicateReplays}</td>
+                    <td className="num mono">{r.ticketsIssued}</td>
+                    <td className="num">
+                      <span className={`status-text mono ${r.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
+                        <span className={`dot ${r.oversoldSeats === 0 ? 'ok' : 'bad'}`} />
                         {r.oversoldSeats}
                       </span>
                     </td>
@@ -454,7 +527,7 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, cha
       {confirmResetOpen && (
         <ConfirmModal
           title="Reset event inventory?"
-          description={`This will permanently delete all reservations, payments, tickets, outbox events, and waiting-room entries for "${selectedEventName}". This action is audit-logged and cannot be undone.`}
+          description={`This permanently deletes all reservations, payments, tickets, outbox events, and waiting-room entries for "${selectedEventName}". This action is audit-logged and cannot be undone.`}
           confirmLabel="Reset event"
           danger
           onConfirm={handleResetConfirmed}

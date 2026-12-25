@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ShieldCheck, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { ApiError, api, setStoredToken } from '../api';
 import type { UserView } from '../types';
 
@@ -62,23 +62,21 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
           />
           <div className="auth-visual-scrim" aria-hidden="true" />
           <div className="auth-visual-content">
-            <span className="pill accent" style={{ marginBottom: 10 }}>
-              <ShieldCheck size={11} strokeWidth={1.7} />
+            <div className="subtle mono" style={{ marginBottom: 8 }}>
               Secured box office
-            </span>
+            </div>
             <h3
               style={{
-                margin: '0 0 6px',
+                margin: '0 0 8px',
                 fontFamily: 'var(--font-display)',
                 fontSize: 22,
-                fontWeight: 700,
-                letterSpacing: '-0.03em',
-                lineHeight: 1.15,
+                fontWeight: 500,
+                lineHeight: 1.2,
               }}
             >
-              Front-row access, zero double bookings.
+              Front-row access, zero double bookings
             </h3>
-            <p className="muted" style={{ margin: 0, color: 'rgba(245,246,248,0.72)' }}>
+            <p className="muted" style={{ margin: 0, color: 'var(--text-2)' }}>
               Sign in to manage verified QR tickets or unlock organizer and chaos console controls.
             </p>
           </div>
@@ -91,7 +89,7 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
               <div className="subtle">PBKDF2-HMAC-SHA256 + signed session token</div>
             </div>
             <button className="btn btn-sm" onClick={onClose} aria-label="Close">
-              <X size={14} strokeWidth={1.6} />
+              <X size={16} strokeWidth={1.5} />
             </button>
           </div>
 
@@ -165,12 +163,12 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
             </div>
 
             <button className="btn btn-primary" type="submit" disabled={busy} style={{ marginTop: 4 }}>
-              {busy ? 'Authenticating...' : mode === 'login' ? 'Sign in' : 'Create account'}
+              {busy ? 'Authenticating' : mode === 'login' ? 'Sign in' : 'Create account'}
             </button>
           </form>
 
           {mode === 'login' && demoUsersSeeded && (
-            <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
               <div className="subtle" style={{ marginBottom: 8 }}>
                 Local dev sandbox accounts (disabled in prod profile)
               </div>
@@ -183,7 +181,7 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
                     setPassword('organizer123');
                   }}
                 >
-                  Organizer (ADMIN)
+                  Organizer (admin)
                 </button>
                 <button
                   type="button"
@@ -193,7 +191,7 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
                     setPassword('rush1234');
                   }}
                 >
-                  Attendee (USER)
+                  Attendee (user)
                 </button>
               </div>
             </div>

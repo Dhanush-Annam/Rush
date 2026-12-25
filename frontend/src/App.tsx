@@ -271,19 +271,21 @@ export function App() {
           </div>
 
           <div className="topbar-right">
-            <span className="live-indicator" title="Real-time Server-Sent Events stream">
-              <span className={`dot ${sseConnected ? 'ok' : 'warn'}`} />
-              {sseConnected ? 'Live' : 'Syncing'}
-            </span>
+            {(view === 'events' || view === 'booking') && (
+              <span className="live-indicator" title="Real-time Server-Sent Events stream">
+                <span className={`dot ${sseConnected ? 'ok' : 'warn'}`} />
+                {sseConnected ? 'Live' : 'Syncing'}
+              </span>
+            )}
 
             {isConsoleMode ? (
               <button className="console-switch" onClick={() => navigate('events')}>
-                <ArrowLeft size={14} strokeWidth={1.6} />
+                <ArrowLeft size={16} strokeWidth={1.5} />
                 <span className="console-switch-label">Box office</span>
               </button>
             ) : (
               <button className="console-switch" onClick={() => navigate('chaos')}>
-                <Terminal size={14} strokeWidth={1.6} />
+                <Terminal size={16} strokeWidth={1.5} />
                 <span className="console-switch-label">Console</span>
               </button>
             )}
@@ -302,7 +304,7 @@ export function App() {
                 title="Sign out"
                 aria-label="Sign out"
               >
-                <LogOut size={15} strokeWidth={1.6} />
+                <LogOut size={16} strokeWidth={1.5} />
               </button>
             )}
           </div>
@@ -340,26 +342,26 @@ export function App() {
                 className={`console-tab ${view === 'chaos' ? 'active' : ''}`}
                 onClick={() => navigate('chaos')}
               >
-                <Zap size={14} strokeWidth={1.6} />
+                <Zap size={16} strokeWidth={1.5} />
                 Chaos &amp; concurrency lab
               </button>
               <button
                 className={`console-tab ${view === 'ops' ? 'active' : ''}`}
                 onClick={() => navigate('ops')}
               >
-                <Activity size={14} strokeWidth={1.6} />
+                <Activity size={16} strokeWidth={1.5} />
                 Ops &amp; ledger
               </button>
               <button
                 className={`console-tab ${view === 'organizer' ? 'active' : ''}`}
                 onClick={() => navigate('organizer')}
               >
-                <PlusSquare size={14} strokeWidth={1.6} />
+                <PlusSquare size={16} strokeWidth={1.5} />
                 Organizer studio
               </button>
             </nav>
             <span className="subtle mono">
-              {user?.role === 'ADMIN' ? 'ADMIN session active' : 'Read-only until ADMIN sign-in'}
+              {user?.role === 'ADMIN' ? 'Admin session active' : 'Read-only until admin sign-in'}
             </span>
           </div>
         </div>
@@ -371,7 +373,7 @@ export function App() {
             <div className="notice bad" style={{ justifyContent: 'space-between', marginBottom: 0 }} role="alert">
               <span>{eventsError}</span>
               <button className="btn btn-sm" onClick={handleRefresh}>
-                <RefreshCw size={12} strokeWidth={1.6} />
+                <RefreshCw size={14} strokeWidth={1.5} />
                 Retry
               </button>
             </div>

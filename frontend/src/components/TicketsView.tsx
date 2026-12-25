@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Lock, Printer, RefreshCw, ShieldCheck, Ticket } from 'lucide-react';
+import { Lock, Printer, RefreshCw, Ticket } from 'lucide-react';
 import { ApiError, api, formatTimeShort } from '../api';
 import type { TicketView } from '../types';
 import { EventArtwork } from './EventArtwork';
@@ -60,12 +60,12 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
             style={{ width: 200 }}
           />
           <button className="btn" onClick={() => load(lookupId)} disabled={loading}>
-            <RefreshCw size={14} strokeWidth={1.6} />
+            <RefreshCw size={16} strokeWidth={1.5} />
             Refresh
           </button>
           {tickets.length > 0 && (
             <button className="btn btn-primary no-print" onClick={() => window.print()}>
-              <Printer size={14} strokeWidth={1.6} />
+              <Printer size={16} strokeWidth={1.5} />
               Print pass
             </button>
           )}
@@ -77,7 +77,7 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
           <span>{error.displayMessage}</span>
           {(error.status === 401 || error.status === 403) && (
             <button className="btn btn-sm btn-primary" onClick={onOpenAuth}>
-              <Lock size={12} strokeWidth={1.6} />
+              <Lock size={14} strokeWidth={1.5} />
               Sign in
             </button>
           )}
@@ -86,12 +86,12 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
 
       {!error && tickets.length === 0 && !loading ? (
         <div className="panel" style={{ textAlign: 'center', padding: '56px 24px' }}>
-          <Ticket size={30} strokeWidth={1.4} style={{ color: 'var(--text-3)', marginBottom: 12 }} />
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, marginBottom: 6 }}>
+          <Ticket size={24} strokeWidth={1.5} style={{ color: 'var(--text-3)', marginBottom: 12 }} />
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 500, marginBottom: 8 }}>
             No issued tickets for <span className="mono">{lookupId || 'this account'}</span>
           </div>
           <p className="muted" style={{ margin: '0 auto 20px', maxWidth: 420 }}>
-            Hold and confirm a seat in any live event — the outbox worker automatically issues a verified digital pass.
+            Hold and confirm a seat in any live event to receive a verified digital pass from the outbox worker.
           </p>
           <button className="btn btn-primary" onClick={onGoToEvents}>
             Browse live events
@@ -118,20 +118,18 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
                     />
                     <div className="boarding-banner-scrim" aria-hidden="true" />
                     <div className="boarding-banner-top">
-                      <span className="pill ok">
-                        <ShieldCheck size={12} strokeWidth={1.7} />
+                      <span className="tag ok">
+                        <span className="dot ok" />
                         Confirmed
                       </span>
-                      <span className="pill glass mono" style={{ fontSize: 10 }}>
-                        {t.ticketCode}
-                      </span>
+                      <span className="tag mono">{t.ticketCode}</span>
                     </div>
                   </div>
 
                   <div className="boarding-main">
                     <div>
                       <div className="boarding-title">{t.eventName}</div>
-                      <div className="subtle" style={{ marginTop: 3 }}>
+                      <div className="subtle" style={{ marginTop: 4 }}>
                         Issued {formatTimeShort(t.issuedAt)}
                       </div>
                     </div>
@@ -139,19 +137,19 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
                     <div className="boarding-fields">
                       <div>
                         <div className="subtle">Seat</div>
-                        <div className="mono" style={{ fontSize: 18, fontWeight: 600, color: 'var(--accent)' }}>
+                        <div className="mono" style={{ fontSize: 18, fontWeight: 500, color: 'var(--accent)' }}>
                           {t.seatCode}
                         </div>
                       </div>
                       <div>
                         <div className="subtle">Holder</div>
-                        <div className="mono" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 3 }}>
+                        <div className="mono" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 4 }}>
                           {t.userId}
                         </div>
                       </div>
                       <div>
                         <div className="subtle">Reservation</div>
-                        <div className="mono" style={{ fontSize: 12, marginTop: 3 }}>
+                        <div className="mono" style={{ fontSize: 12, marginTop: 4 }}>
                           {t.reservationId.slice(0, 8)}
                         </div>
                       </div>
@@ -163,9 +161,7 @@ export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
                   <div className="qr-frame">
                     <QRCodeSVG value={qrPayload} size={92} level="M" />
                   </div>
-                  <div className="mono subtle" style={{ fontSize: 10, letterSpacing: '0.08em' }}>
-                    SCAN AT GATE
-                  </div>
+                  <div className="mono subtle">Scan at gate</div>
                 </div>
               </div>
             );

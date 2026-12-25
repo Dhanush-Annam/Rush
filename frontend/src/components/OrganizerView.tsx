@@ -11,6 +11,11 @@ interface Props {
   onEventsChanged: () => void;
 }
 
+function toSentence(raw: string): string {
+  const s = raw.replace(/_/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEventsChanged }: Props) {
   const [name, setName] = useState('');
   const [venue, setVenue] = useState('');
@@ -28,7 +33,6 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
 
   const isAdmin = user?.role === 'ADMIN';
 
-  // Live preview matching backend EventRepository tier cutoffs exactly.
   const previewRows = useMemo(() => {
     const safeRows = Math.min(20, Math.max(1, rows || 1));
     const safeCols = Math.min(24, Math.max(1, cols || 1));
@@ -62,7 +66,7 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
         silverPriceCents: silverPrice * 100,
         status: 'LIVE',
       });
-      setNotice({ kind: 'ok', text: `Created "${created.name}" with ${created.totalSeats} tiered seats.` });
+      setNotice({ kind: 'ok', text: `Created "${created.name}" with ${created.totalSeats} tiered seats` });
       setName('');
       setVenue('');
       setDescription('');
@@ -78,7 +82,7 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
     setBusy(true);
     try {
       await api.updateEventStatus(eventId, status);
-      setNotice({ kind: 'ok', text: `Updated event status to ${status.replace('_', ' ')}.` });
+      setNotice({ kind: 'ok', text: `Updated event status to ${toSentence(status)}` });
       onEventsChanged();
     } catch (err) {
       setNotice({ kind: 'bad', text: err instanceof ApiError ? err.displayMessage : (err as Error).message });
@@ -98,13 +102,17 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
         </div>
         {!isAdmin && (
           <button className="btn btn-primary" onClick={onOpenAuth}>
-            <Lock size={14} strokeWidth={1.6} />
+            <Lock size={16} strokeWidth={1.5} />
             Sign in as organizer
           </button>
         )}
       </div>
 
-      {notice && <div className={`notice ${notice.kind}`} style={{ marginBottom: 0 }}>{notice.text}</div>}
+      {notice && (
+        <div className={`notice ${notice.kind}`} style={{ marginBottom: 0 }}>
+          {notice.text}
+        </div>
+      )}
 
       <div className="panel">
         <div className="panel-head">
@@ -112,7 +120,7 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
             <h2>Managed events</h2>
             <div className="subtle">Live inventory counts and lifecycle status controls</div>
           </div>
-          <span className="pill mono">{events.length} total</span>
+          <span className="subtle mono">{events.length} total</span>
         </div>
         <div className="table-wrap">
           <table>
@@ -127,54 +135,55 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
               </tr>
             </thead>
             <tbody>
-              {events.map((ev) => (
-                <tr key={ev.id}>
-                  <td>
-                    <div style={{ fontWeight: 500 }}>{ev.name}</div>
-                    <div className="subtle">{ev.venue}</div>
-                  </td>
-                  <td>
-                    <span className="pill">{ev.category}</span>
-                  </td>
-                  <td>
-                    <span
-                      className={`pill ${
-                        ev.status === 'LIVE'
-                          ? 'ok'
-                          : ev.status === 'SCHEDULED'
-                          ? 'warn'
-                          : ev.status === 'SOLD_OUT'
-                          ? 'bad'
-                          : ''
-                      }`}
-                    >
-                      {ev.status.replace('_', ' ')}
-                    </span>
-                  </td>
-                  <td className="num mono">
-                    {ev.availableSeats} / {ev.totalSeats}
-                  </td>
-                  <td className="num mono">
-                    {formatMoney(ev.minPriceCents, ev.currency)}
-                    {ev.maxPriceCents !== ev.minPriceCents
-                      ? ` – ${formatMoney(ev.maxPriceCents, ev.currency)}`
-                      : ''}
-                  </td>
-                  <td>
-                    <select
-                      disabled={!isAdmin || busy}
-                      value={ev.status === 'SOLD_OUT' ? 'LIVE' : ev.status}
-                      onChange={(e) => handleStatus(ev.id, e.target.value)}
-                      style={{ height: 30, fontSize: 12, minWidth: 128 }}
-                    >
-                      <option value="DRAFT">DRAFT</option>
-                      <option value="SCHEDULED">SCHEDULED</option>
-                      <option value="LIVE">LIVE</option>
-                      <option value="ENDED">ENDED</option>
-                    </select>
-                  </td>
-                </tr>
-              ))}
+              {events.map((ev) => {
+                const dotTone =
+                  ev.status === 'LIVE'
+                    ? 'ok'
+                    : ev.status === 'SCHEDULED'
+                    ? 'warn'
+                    : ev.status === 'SOLD_OUT'
+                    ? 'bad'
+                    : '';
+                return (
+                  <tr key={ev.id}>
+                    <td>
+                      <div style={{ fontWeight: 500 }}>{ev.name}</div>
+                      <div className="subtle">{ev.venue}</div>
+                    </td>
+                    <td>
+                      <span className="tag">{toSentence(ev.category)}</span>
+                    </td>
+                    <td>
+                      <span className={`status-text ${dotTone}`}>
+                        <span className={`dot ${dotTone}`} />
+                        {toSentence(ev.status)}
+                      </span>
+                    </td>
+                    <td className="num mono">
+                      {ev.availableSeats} / {ev.totalSeats}
+                    </td>
+                    <td className="num mono">
+                      {formatMoney(ev.minPriceCents, ev.currency)}
+                      {ev.maxPriceCents !== ev.minPriceCents
+                        ? ` – ${formatMoney(ev.maxPriceCents, ev.currency)}`
+                        : ''}
+                    </td>
+                    <td>
+                      <select
+                        disabled={!isAdmin || busy}
+                        value={ev.status === 'SOLD_OUT' ? 'LIVE' : ev.status}
+                        onChange={(e) => handleStatus(ev.id, e.target.value)}
+                        style={{ height: 32, fontSize: 12, minWidth: 128 }}
+                      >
+                        <option value="DRAFT">Draft</option>
+                        <option value="SCHEDULED">Scheduled</option>
+                        <option value="LIVE">Live</option>
+                        <option value="ENDED">Ended</option>
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -186,20 +195,20 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
             <h2>Create new event</h2>
             <div className="subtle">Generates VIP, Gold, and Silver rows atomically inside one database transaction</div>
           </div>
-          <span className="pill mono">{totalSeats} seats</span>
+          <span className="subtle mono">{totalSeats} seats</span>
         </div>
 
         {!isAdmin && (
-          <div className="notice warn" style={{ marginBottom: 18 }}>
-            <Lock size={15} strokeWidth={1.6} />
+          <div className="notice warn" style={{ marginBottom: 16 }}>
+            <Lock size={16} strokeWidth={1.5} />
             <span>
               {demoUsersSeeded ? (
                 <>
-                  Publishing requires an authenticated ADMIN token. Sign in with{' '}
+                  Publishing requires an authenticated admin token. Sign in with{' '}
                   <span className="mono">organizer@rush.local</span> to unlock these controls.
                 </>
               ) : (
-                'Publishing requires an authenticated ADMIN organizer account.'
+                'Publishing requires an authenticated admin organizer account'
               )}
             </span>
           </div>
@@ -260,46 +269,98 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short summary displayed on the hero and catalog card"
+                placeholder="Short summary for the hero and catalog card"
               />
             </div>
             <div className="field">
               <label htmlFor="org-rows">Rows (1–20)</label>
-              <input id="org-rows" disabled={!isAdmin || busy} type="number" min={1} max={20} className="mono" value={rows} onChange={(e) => setRows(Number(e.target.value))} />
+              <input
+                id="org-rows"
+                disabled={!isAdmin || busy}
+                type="number"
+                min={1}
+                max={20}
+                className="mono"
+                value={rows}
+                onChange={(e) => setRows(Number(e.target.value))}
+              />
             </div>
             <div className="field">
               <label htmlFor="org-cols">Columns (1–24)</label>
-              <input id="org-cols" disabled={!isAdmin || busy} type="number" min={1} max={24} className="mono" value={cols} onChange={(e) => setCols(Number(e.target.value))} />
+              <input
+                id="org-cols"
+                disabled={!isAdmin || busy}
+                type="number"
+                min={1}
+                max={24}
+                className="mono"
+                value={cols}
+                onChange={(e) => setCols(Number(e.target.value))}
+              />
             </div>
             <div className="field">
               <label htmlFor="org-vip">VIP price (INR)</label>
-              <input id="org-vip" disabled={!isAdmin || busy} type="number" min={0} className="mono" value={vipPrice} onChange={(e) => setVipPrice(Number(e.target.value))} />
+              <input
+                id="org-vip"
+                disabled={!isAdmin || busy}
+                type="number"
+                min={0}
+                className="mono"
+                value={vipPrice}
+                onChange={(e) => setVipPrice(Number(e.target.value))}
+              />
             </div>
             <div className="field">
               <label htmlFor="org-gold">Gold price (INR)</label>
-              <input id="org-gold" disabled={!isAdmin || busy} type="number" min={0} className="mono" value={goldPrice} onChange={(e) => setGoldPrice(Number(e.target.value))} />
+              <input
+                id="org-gold"
+                disabled={!isAdmin || busy}
+                type="number"
+                min={0}
+                className="mono"
+                value={goldPrice}
+                onChange={(e) => setGoldPrice(Number(e.target.value))}
+              />
             </div>
             <div className="field">
               <label htmlFor="org-silver">Silver price (INR)</label>
-              <input id="org-silver" disabled={!isAdmin || busy} type="number" min={0} className="mono" value={silverPrice} onChange={(e) => setSilverPrice(Number(e.target.value))} />
+              <input
+                id="org-silver"
+                disabled={!isAdmin || busy}
+                type="number"
+                min={0}
+                className="mono"
+                value={silverPrice}
+                onChange={(e) => setSilverPrice(Number(e.target.value))}
+              />
             </div>
             <div className="field">
               <label htmlFor="org-cap">Max seats per order</label>
-              <input id="org-cap" disabled={!isAdmin || busy} type="number" min={1} max={10} className="mono" value={maxSeatsPerUser} onChange={(e) => setMaxSeatsPerUser(Number(e.target.value))} />
+              <input
+                id="org-cap"
+                disabled={!isAdmin || busy}
+                type="number"
+                min={1}
+                max={10}
+                className="mono"
+                value={maxSeatsPerUser}
+                onChange={(e) => setMaxSeatsPerUser(Number(e.target.value))}
+              />
             </div>
             <div className="full" style={{ marginTop: 4 }}>
               <button className="btn btn-primary" type="submit" disabled={!isAdmin || busy}>
-                <Plus size={15} strokeWidth={1.8} />
+                <Plus size={16} strokeWidth={1.5} />
                 Publish event
               </button>
             </div>
           </form>
 
-          {/* Live Venue Layout Preview */}
           <aside className="preview-box" aria-label="Live seating layout preview">
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>Seating preview</span>
-              <span className="subtle mono">{rows}×{cols}</span>
+              <span style={{ fontSize: 13, fontWeight: 500 }}>Seating preview</span>
+              <span className="subtle mono">
+                {rows}×{cols}
+              </span>
             </div>
             <div className="mini-stage" />
             <div className="mini-grid">
@@ -311,17 +372,23 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
                 </div>
               ))}
             </div>
-            <div className="stack" style={{ gap: 6, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+            <div className="stack" style={{ gap: 8, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
               <div className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
-                <span className="legend-item"><span className="mini-dot vip" /> VIP</span>
+                <span className="legend-item">
+                  <span className="mini-dot vip" /> VIP
+                </span>
                 <span className="mono">{formatMoney(vipPrice * 100)}</span>
               </div>
               <div className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
-                <span className="legend-item"><span className="mini-dot gold" /> Gold</span>
+                <span className="legend-item">
+                  <span className="mini-dot gold" /> Gold
+                </span>
                 <span className="mono">{formatMoney(goldPrice * 100)}</span>
               </div>
               <div className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
-                <span className="legend-item"><span className="mini-dot silver" /> Silver</span>
+                <span className="legend-item">
+                  <span className="mini-dot silver" /> Silver
+                </span>
                 <span className="mono">{formatMoney(silverPrice * 100)}</span>
               </div>
             </div>

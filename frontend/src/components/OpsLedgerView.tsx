@@ -19,6 +19,17 @@ interface Props {
   onOpenAuth: () => void;
 }
 
+function toSentence(raw: string): string {
+  const s = raw.replace(/_/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+const STRATEGY_LABEL: Record<string, string> = {
+  POSTGRES_CONDITIONAL: 'PG conditional CTE',
+  POSTGRES_PESSIMISTIC: 'PG pessimistic lock',
+  REDIS_GATE_POSTGRES: 'Redis gate + PG',
+};
+
 export function OpsLedgerView({ user, onOpenAuth }: Props) {
   const [subtab, setSubtab] = useState<SubTab>('outbox');
   const [outboxFilter, setOutboxFilter] = useState('ALL');
@@ -67,10 +78,10 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
     refreshAll();
   }, [refreshAll]);
 
-  // Refetch only the outbox table when switching its status filter.
   useEffect(() => {
     if (!isAdmin) return;
-    api.listOutbox(outboxFilter, 120)
+    api
+      .listOutbox(outboxFilter, 120)
       .then(setOutbox)
       .catch((e) => setNotice({ kind: 'bad', text: e instanceof ApiError ? e.displayMessage : (e as Error).message }));
   }, [isAdmin, outboxFilter]);
@@ -170,7 +181,7 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
     setBusy(true);
     try {
       const res = await api.drainOutbox();
-      setNotice({ kind: 'ok', text: `Drained ${res.drained} pending outbox event(s).` });
+      setNotice({ kind: 'ok', text: `Drained ${res.drained} pending outbox event(s)` });
       await refreshAll();
     } catch (e) {
       setNotice({ kind: 'bad', text: e instanceof ApiError ? e.displayMessage : (e as Error).message });
@@ -182,7 +193,7 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
     setBusy(true);
     try {
       const res = await api.replayOutbox(id);
-      setNotice({ kind: 'ok', text: `Replayed outbox event #${res.replayedId} (drained ${res.drained}).` });
+      setNotice({ kind: 'ok', text: `Replayed outbox event #${res.replayedId} (drained ${res.drained})` });
       await refreshAll();
     } catch (e) {
       setNotice({ kind: 'bad', text: e instanceof ApiError ? e.displayMessage : (e as Error).message });
@@ -193,15 +204,15 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
   if (!isAdmin) {
     return (
       <div className="gate-card">
-        <Lock size={28} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 14 }} />
+        <Lock size={24} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 16 }} />
         <h1 className="page-title" style={{ fontSize: 24, marginBottom: 8 }}>
           Ops &amp; ledger inspector
         </h1>
-        <p className="muted" style={{ margin: '0 auto 22px', maxWidth: 420, fontSize: 13.5, lineHeight: 1.6 }}>
-          Outbox replay controls, payment ledgers, idempotency fingerprints, and audit trails require an authenticated <span className="mono">ADMIN</span> session.
+        <p className="muted" style={{ margin: '0 auto 24px', maxWidth: 420, fontSize: 14, lineHeight: 1.6 }}>
+          Outbox replay controls, payment ledgers, idempotency fingerprints, and audit trails require an authenticated admin session.
         </p>
         <button className="btn btn-primary" onClick={onOpenAuth}>
-          <Lock size={14} strokeWidth={1.7} />
+          <Lock size={16} strokeWidth={1.5} />
           Sign in as organizer
         </button>
       </div>
@@ -222,17 +233,21 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
         </div>
         <div className="header-actions">
           <button className="btn" onClick={handleDrain} disabled={busy}>
-            <Play size={14} strokeWidth={1.6} />
+            <Play size={16} strokeWidth={1.5} />
             Drain outbox
           </button>
           <button className="btn" onClick={refreshAll} disabled={busy}>
-            <RefreshCw size={14} strokeWidth={1.6} />
+            <RefreshCw size={16} strokeWidth={1.5} />
             Refresh
           </button>
         </div>
       </div>
 
-      {notice && <div className={`notice ${notice.kind}`} role="status">{notice.text}</div>}
+      {notice && (
+        <div className={`notice ${notice.kind}`} role="status">
+          {notice.text}
+        </div>
+      )}
 
       {health && (
         <div className="stat-ribbon">
@@ -244,14 +259,15 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
           <div className="stat-cell">
             <span className="stat-label">Redis ping</span>
             <span className={`stat-value ${health.redisUp ? 'ok' : 'bad'}`}>
-              {health.redisUp ? `${health.redisPingMs} ms` : 'DOWN'}
+              {health.redisUp ? `${health.redisPingMs} ms` : 'Down'}
             </span>
             <span className="stat-sub">Queue &amp; rate limiter</span>
           </div>
           <div className="stat-cell">
             <span className="stat-label">HikariCP pool</span>
             <span className="stat-value">
-              {health.hikariActive}<span className="subtle">/{health.hikariMax}</span>
+              {health.hikariActive}
+              <span className="subtle">/{health.hikariMax}</span>
             </span>
             <div className="progress-track" style={{ marginTop: 4 }}>
               <div
@@ -263,7 +279,8 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
           <div className="stat-cell">
             <span className="stat-label">JVM heap</span>
             <span className="stat-value">
-              {health.heapUsedMb}<span className="subtle"> / {health.heapMaxMb} MB</span>
+              {health.heapUsedMb}
+              <span className="subtle"> / {health.heapMaxMb} MB</span>
             </span>
             <div className="progress-track" style={{ marginTop: 4 }}>
               <div
@@ -274,7 +291,11 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
           </div>
           <div className="stat-cell">
             <span className="stat-label">Outbox backlog</span>
-            <span className={`stat-value ${health.failedOutbox > 0 ? 'bad' : health.pendingOutbox > 0 ? 'warn' : 'ok'}`}>
+            <span
+              className={`stat-value ${
+                health.failedOutbox > 0 ? 'bad' : health.pendingOutbox > 0 ? 'warn' : 'ok'
+              }`}
+            >
               {health.pendingOutbox}
             </span>
             <span className="stat-sub">{health.failedOutbox} failed</span>
@@ -294,13 +315,19 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
           <button className={`subtab ${subtab === 'outbox' ? 'active' : ''}`} onClick={() => setSubtab('outbox')}>
             Outbox ({filteredOutbox.length})
           </button>
-          <button className={`subtab ${subtab === 'reservations' ? 'active' : ''}`} onClick={() => setSubtab('reservations')}>
+          <button
+            className={`subtab ${subtab === 'reservations' ? 'active' : ''}`}
+            onClick={() => setSubtab('reservations')}
+          >
             Reservations ({filteredReservations.length})
           </button>
           <button className={`subtab ${subtab === 'payments' ? 'active' : ''}`} onClick={() => setSubtab('payments')}>
             Payments ({filteredPayments.length})
           </button>
-          <button className={`subtab ${subtab === 'idempotency' ? 'active' : ''}`} onClick={() => setSubtab('idempotency')}>
+          <button
+            className={`subtab ${subtab === 'idempotency' ? 'active' : ''}`}
+            onClick={() => setSubtab('idempotency')}
+          >
             Idempotency ({filteredIdem.length})
           </button>
           <button className={`subtab ${subtab === 'audit' ? 'active' : ''}`} onClick={() => setSubtab('audit')}>
@@ -309,9 +336,9 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
         </div>
 
         <div className="row">
-          <div style={{ position: 'relative', width: 230 }}>
+          <div style={{ position: 'relative', width: 224 }}>
             <Search
-              size={14}
+              size={16}
               strokeWidth={1.5}
               style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-3)' }}
             />
@@ -319,17 +346,21 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter rows..."
+              placeholder="Filter"
               aria-label="Filter ledger rows"
-              style={{ width: '100%', paddingLeft: 32 }}
+              style={{ width: '100%', paddingLeft: 36 }}
             />
           </div>
           {subtab === 'outbox' && (
-            <select value={outboxFilter} onChange={(e) => setOutboxFilter(e.target.value)} aria-label="Filter outbox status">
+            <select
+              value={outboxFilter}
+              onChange={(e) => setOutboxFilter(e.target.value)}
+              aria-label="Filter outbox status"
+            >
               <option value="ALL">All statuses</option>
-              <option value="PENDING">PENDING</option>
-              <option value="PUBLISHED">PUBLISHED</option>
-              <option value="FAILED">FAILED</option>
+              <option value="PENDING">Pending</option>
+              <option value="PUBLISHED">Published</option>
+              <option value="FAILED">Failed</option>
             </select>
           )}
         </div>
@@ -350,33 +381,37 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
                   <th>Action</th>
                 </tr>
               </thead>
-              <tbody className="mono">
+              <tbody>
                 {pagedOutbox.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 24 }}>
-                      <Database size={16} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                      <Database size={16} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 8 }} />
                       No outbox events match this filter
                     </td>
                   </tr>
                 ) : (
                   pagedOutbox.flatMap((ev) => {
                     const isOpen = expandedId === ev.id;
+                    const dotTone = ev.status === 'PUBLISHED' ? 'ok' : ev.status === 'FAILED' ? 'bad' : 'warn';
                     const rows = [
                       <tr key={ev.id} onClick={() => setExpandedId(isOpen ? null : ev.id)} style={{ cursor: 'pointer' }}>
-                        <td>#{ev.id}</td>
-                        <td>{ev.eventType}</td>
+                        <td className="mono">#{ev.id}</td>
+                        <td title={ev.eventType}>{toSentence(ev.eventType)}</td>
                         <td>
-                          <span className={`pill ${ev.status === 'PUBLISHED' ? 'ok' : ev.status === 'FAILED' ? 'bad' : 'warn'}`}>
-                            {ev.status}
+                          <span className={`status-text ${dotTone}`} title={ev.status}>
+                            <span className={`dot ${dotTone}`} />
+                            {toSentence(ev.status)}
                           </span>
                         </td>
-                        <td className="num">{ev.attempts}/{ev.maxAttempts}</td>
-                        <td>{ev.aggregateId.slice(0, 8)}</td>
-                        <td>{formatTimeShort(ev.publishedAt)}</td>
+                        <td className="num mono">
+                          {ev.attempts}/{ev.maxAttempts}
+                        </td>
+                        <td className="mono">{ev.aggregateId.slice(0, 8)}</td>
+                        <td className="mono">{formatTimeShort(ev.publishedAt)}</td>
                         <td onClick={(e) => e.stopPropagation()}>
                           {ev.status !== 'PUBLISHED' ? (
                             <button className="btn btn-sm" onClick={() => handleReplay(ev.id)} disabled={busy}>
-                              <RotateCcw size={12} strokeWidth={1.6} />
+                              <RotateCcw size={14} strokeWidth={1.5} />
                               Replay
                             </button>
                           ) : (
@@ -426,30 +461,31 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
                   <th>Created</th>
                 </tr>
               </thead>
-              <tbody className="mono">
-                {pagedReservations.map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.id.slice(0, 8)}</td>
-                    <td>{r.seatCode}</td>
-                    <td>{r.userId}</td>
-                    <td>
-                      <span
-                        className={`pill ${
-                          r.status === 'CONFIRMED'
-                            ? 'ok'
-                            : r.status === 'HELD' || r.status === 'REFUND_REQUIRED'
-                            ? 'warn'
-                            : 'bad'
-                        }`}
-                      >
-                        {r.status}
-                      </span>
-                    </td>
-                    <td>{r.strategy}</td>
-                    <td className="num">{formatMoney(r.priceCents)}</td>
-                    <td>{formatTimeShort(r.createdAt)}</td>
-                  </tr>
-                ))}
+              <tbody>
+                {pagedReservations.map((r) => {
+                  const dotTone =
+                    r.status === 'CONFIRMED'
+                      ? 'ok'
+                      : r.status === 'HELD' || r.status === 'REFUND_REQUIRED'
+                      ? 'warn'
+                      : 'bad';
+                  return (
+                    <tr key={r.id}>
+                      <td className="mono">{r.id.slice(0, 8)}</td>
+                      <td className="mono">{r.seatCode}</td>
+                      <td className="mono">{r.userId}</td>
+                      <td>
+                        <span className={`status-text ${dotTone}`} title={r.status}>
+                          <span className={`dot ${dotTone}`} />
+                          {toSentence(r.status)}
+                        </span>
+                      </td>
+                      <td title={r.strategy}>{STRATEGY_LABEL[r.strategy] ?? toSentence(r.strategy)}</td>
+                      <td className="num mono">{formatMoney(r.priceCents)}</td>
+                      <td className="mono">{formatTimeShort(r.createdAt)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -460,7 +496,7 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
             <table>
               <thead>
                 <tr>
-                  <th>Provider Ref</th>
+                  <th>Provider ref</th>
                   <th>User</th>
                   <th>Seat</th>
                   <th className="num">Amount</th>
@@ -469,32 +505,33 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
                   <th>Time</th>
                 </tr>
               </thead>
-              <tbody className="mono">
-                {pagedPayments.map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.providerPaymentId.slice(0, 18)}</td>
-                    <td>{p.userId}</td>
-                    <td>{p.seatCode}</td>
-                    <td className="num">{formatMoney(p.amountCents)}</td>
-                    <td>
-                      <span
-                        className={`pill ${
-                          p.status === 'SUCCEEDED'
-                            ? 'ok'
-                            : p.status === 'REFUNDED'
-                            ? 'accent'
-                            : p.status === 'REFUND_REQUIRED'
-                            ? 'warn'
-                            : 'bad'
-                        }`}
-                      >
-                        {p.status}
-                      </span>
-                    </td>
-                    <td>{p.failureReason ?? '—'}</td>
-                    <td>{formatTimeShort(p.createdAt)}</td>
-                  </tr>
-                ))}
+              <tbody>
+                {pagedPayments.map((p) => {
+                  const dotTone =
+                    p.status === 'SUCCEEDED'
+                      ? 'ok'
+                      : p.status === 'REFUNDED'
+                      ? 'accent'
+                      : p.status === 'REFUND_REQUIRED'
+                      ? 'warn'
+                      : 'bad';
+                  return (
+                    <tr key={p.id}>
+                      <td className="mono">{p.providerPaymentId.slice(0, 18)}</td>
+                      <td className="mono">{p.userId}</td>
+                      <td className="mono">{p.seatCode}</td>
+                      <td className="num mono">{formatMoney(p.amountCents)}</td>
+                      <td>
+                        <span className={`status-text ${dotTone}`} title={p.status}>
+                          <span className={`dot ${dotTone}`} />
+                          {toSentence(p.status)}
+                        </span>
+                      </td>
+                      <td className="muted">{p.failureReason ? toSentence(p.failureReason) : '—'}</td>
+                      <td className="mono">{formatTimeShort(p.createdAt)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -507,27 +544,31 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
                 <tr>
                   <th>Scope</th>
                   <th>Key</th>
-                  <th>SHA-256 Prefix</th>
+                  <th>SHA-256 prefix</th>
                   <th>Status</th>
                   <th className="num">HTTP</th>
                   <th>Created</th>
                 </tr>
               </thead>
-              <tbody className="mono">
-                {pagedIdem.map((k) => (
-                  <tr key={`${k.scope}:${k.idempotencyKey}`}>
-                    <td>{k.scope}</td>
-                    <td>{k.idempotencyKey.slice(0, 26)}</td>
-                    <td>{k.requestHashPrefix}...</td>
-                    <td>
-                      <span className={`pill ${k.status === 'COMPLETED' ? 'ok' : 'warn'}`}>
-                        {k.status}
-                      </span>
-                    </td>
-                    <td className="num">{k.responseStatus ?? '—'}</td>
-                    <td>{formatTimeShort(k.createdAt)}</td>
-                  </tr>
-                ))}
+              <tbody>
+                {pagedIdem.map((k) => {
+                  const dotTone = k.status === 'COMPLETED' ? 'ok' : 'warn';
+                  return (
+                    <tr key={`${k.scope}:${k.idempotencyKey}`}>
+                      <td className="mono">{k.scope}</td>
+                      <td className="mono">{k.idempotencyKey.slice(0, 26)}</td>
+                      <td className="mono">{k.requestHashPrefix}</td>
+                      <td>
+                        <span className={`status-text ${dotTone}`} title={k.status}>
+                          <span className={`dot ${dotTone}`} />
+                          {toSentence(k.status)}
+                        </span>
+                      </td>
+                      <td className="num mono">{k.responseStatus ?? '—'}</td>
+                      <td className="mono">{formatTimeShort(k.createdAt)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -546,7 +587,7 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
                   <th>Time</th>
                 </tr>
               </thead>
-              <tbody className="mono">
+              <tbody>
                 {pagedAudit.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 24 }}>
@@ -556,19 +597,21 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
                 ) : (
                   pagedAudit.map((a) => (
                     <tr key={a.id}>
-                      <td>#{a.id}</td>
-                      <td>{a.actorEmail}</td>
+                      <td className="mono">#{a.id}</td>
+                      <td className="mono">{a.actorEmail}</td>
                       <td>
-                        <span className="pill accent">{a.action}</span>
+                        <span className="tag" title={a.action}>
+                          {toSentence(a.action)}
+                        </span>
                       </td>
-                      <td>
+                      <td className="mono">
                         {a.targetType}
                         {a.targetId ? `:${a.targetId.slice(0, 8)}` : ''}
                       </td>
                       <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {a.details}
                       </td>
-                      <td>{formatTimeShort(a.createdAt)}</td>
+                      <td className="mono">{formatTimeShort(a.createdAt)}</td>
                     </tr>
                   ))
                 )}
@@ -579,11 +622,12 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
 
         <div className="pagination-bar">
           <span className="mono">
-            Showing {activeTotal === 0 ? 0 : sliceStart + 1}–{Math.min(sliceStart + PAGE_SIZE, activeTotal)} of {activeTotal}
+            Showing {activeTotal === 0 ? 0 : sliceStart + 1}–{Math.min(sliceStart + PAGE_SIZE, activeTotal)} of{' '}
+            {activeTotal}
           </span>
           <div className="row">
             <button className="btn btn-sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
-              <ChevronLeft size={14} strokeWidth={1.6} />
+              <ChevronLeft size={16} strokeWidth={1.5} />
               Prev
             </button>
             <span className="mono">
@@ -591,7 +635,7 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
             </span>
             <button className="btn btn-sm" disabled={page + 1 >= pageCount} onClick={() => setPage((p) => p + 1)}>
               Next
-              <ChevronRight size={14} strokeWidth={1.6} />
+              <ChevronRight size={16} strokeWidth={1.5} />
             </button>
           </div>
         </div>
