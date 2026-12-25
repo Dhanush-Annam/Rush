@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -9,14 +9,17 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, Play, RotateCcw, ShieldCheck } from 'lucide-react';
-import { api } from '../api';
-import type { EventSummary, HoldStrategy, ScenarioType, SimulationResult } from '../types';
+import { Download, Lock, Play, RotateCcw, ShieldCheck } from 'lucide-react';
+import { ApiError, api } from '../api';
+import type { EventSummary, HoldStrategy, ScenarioType, SimulationResult, UserView } from '../types';
+import { ConfirmModal } from './ConfirmModal';
 
 interface Props {
   events: EventSummary[];
   selectedEventId: string;
   onSelectEvent: (id: string) => void;
+  user: UserView | null;
+  onOpenAuth: () => void;
   onRefresh: () => void;
 }
 
@@ -34,25 +37,31 @@ const STRATEGY_SHORT: Record<HoldStrategy, string> = {
   REDIS_GATE_POSTGRES: 'Redis+PG',
 };
 
-export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh }: Props) {
+export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, onOpenAuth, onRefresh }: Props) {
   const [scenario, setScenario] = useState<ScenarioType>('STAMPEDE_ALL_SEATS');
   const [strategy, setStrategy] = useState<HoldStrategy>('REDIS_GATE_POSTGRES');
   const [virtualUsers, setVirtualUsers] = useState(500);
   const [paymentFailurePercent, setPaymentFailurePercent] = useState(20);
   const [duplicateWebhookFactor, setDuplicateWebhookFactor] = useState(5);
   const [running, setRunning] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [latest, setLatest] = useState<SimulationResult | null>(null);
   const [history, setHistory] = useState<SimulationResult[]>([]);
   const [chartScenarioFilter, setChartScenarioFilter] = useState<string>('ALL');
 
-  async function loadHistory() {
-    const list = await api.listSimulationHistory(30);
-    setHistory(list);
-    if (list.length > 0 && !latest) {
-      setLatest(list[0]);
+  const isAdmin = user?.role === 'ADMIN';
+
+  const loadHistory = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const list = await api.listSimulationHistory(30);
+      setHistory(list);
+      setLatest((prev) => prev ?? list[0] ?? null);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.displayMessage : (e as Error).message);
     }
-  }
+  }, [isAdmin]);
 
   const eventNameById = useMemo(() => {
     const m = new Map<string, string>();
@@ -61,15 +70,8 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
   }, [events]);
 
   useEffect(() => {
-    loadHistory().catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    const arena = events.find((e) => e.slug === 'rush-arena-100');
-    if (arena && selectedEventId && events.find((e) => e.id === selectedEventId)?.slug === 'city-lights-live') {
-      // Keep user's explicit selection intact once changed; no forced override.
-    }
-  }, [events, selectedEventId]);
+    loadHistory();
+  }, [loadHistory]);
 
   const filteredHistory = useMemo(
     () =>
@@ -109,20 +111,21 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
       await loadHistory();
       onRefresh();
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof ApiError ? e.displayMessage : (e as Error).message);
     } finally {
       setRunning(false);
     }
   }
 
-  async function handleReset() {
+  async function handleResetConfirmed() {
+    setConfirmResetOpen(false);
     setRunning(true);
     setError(null);
     try {
       await api.resetEvent(selectedEventId);
       onRefresh();
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof ApiError ? e.displayMessage : (e as Error).message);
     } finally {
       setRunning(false);
     }
@@ -138,6 +141,36 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
     URL.revokeObjectURL(url);
   }
 
+  if (!isAdmin) {
+    return (
+      <div>
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Chaos &amp; concurrency lab</h1>
+            <p className="page-desc">
+              Protected engineering suite for bounded concurrency bursts and fault-injection drills
+            </p>
+          </div>
+        </div>
+        <div className="panel" style={{ textAlign: 'center', padding: '48px 24px' }}>
+          <Lock size={28} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 10 }} />
+          <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>
+            Organizer (ADMIN) authentication required
+          </div>
+          <p className="muted" style={{ margin: '0 auto 18px', maxWidth: 440 }}>
+            Simulations and event resets mutate live inventory and are strictly guarded by RBAC and audit logging.
+          </p>
+          <button className="btn btn-primary" onClick={onOpenAuth}>
+            <Lock size={14} strokeWidth={1.6} />
+            Sign in as organizer
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const selectedEventName = eventNameById.get(selectedEventId) ?? 'selected event';
+
   return (
     <div>
       <div className="page-header">
@@ -152,11 +185,11 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
             <Download size={14} strokeWidth={1.6} />
             Export JSON
           </button>
-          <button className="btn" onClick={handleReset} disabled={running}>
+          <button className="btn btn-danger" onClick={() => setConfirmResetOpen(true)} disabled={running || !selectedEventId}>
             <RotateCcw size={14} strokeWidth={1.6} />
             Reset event
           </button>
-          <button className="btn btn-primary" onClick={handleRun} disabled={running}>
+          <button className="btn btn-primary" onClick={handleRun} disabled={running || !selectedEventId}>
             <Play size={14} strokeWidth={1.8} />
             {running ? 'Running burst...' : 'Run scenario'}
           </button>
@@ -179,8 +212,8 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
 
         <div className="row" style={{ gap: 12 }}>
           <div className="field">
-            <label>Event</label>
-            <select value={selectedEventId} onChange={(e) => onSelectEvent(e.target.value)}>
+            <label htmlFor="chaos-event">Event</label>
+            <select id="chaos-event" value={selectedEventId} onChange={(e) => onSelectEvent(e.target.value)}>
               {events.map((ev) => (
                 <option key={ev.id} value={ev.id}>
                   {ev.name}
@@ -190,8 +223,8 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
           </div>
 
           <div className="field">
-            <label>Locking strategy</label>
-            <select value={strategy} onChange={(e) => setStrategy(e.target.value as HoldStrategy)}>
+            <label htmlFor="chaos-strategy">Locking strategy</label>
+            <select id="chaos-strategy" value={strategy} onChange={(e) => setStrategy(e.target.value as HoldStrategy)}>
               <option value="POSTGRES_CONDITIONAL">POSTGRES_CONDITIONAL (CTE)</option>
               <option value="POSTGRES_PESSIMISTIC">POSTGRES_PESSIMISTIC (FOR UPDATE)</option>
               <option value="REDIS_GATE_POSTGRES">REDIS_GATE_POSTGRES (Fast-fail gate)</option>
@@ -199,8 +232,9 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
           </div>
 
           <div className="field" style={{ width: 115 }}>
-            <label>Virtual users</label>
+            <label htmlFor="chaos-vus">Virtual users</label>
             <input
+              id="chaos-vus"
               type="number"
               className="mono"
               min={1}
@@ -212,8 +246,9 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
 
           {scenario === 'PAYMENT_FAILURES' && (
             <div className="field" style={{ width: 110 }}>
-              <label>Failure %</label>
+              <label htmlFor="chaos-fail">Failure %</label>
               <input
+                id="chaos-fail"
                 type="number"
                 className="mono"
                 min={0}
@@ -226,8 +261,9 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
 
           {scenario === 'DUPLICATE_WEBHOOKS' && (
             <div className="field" style={{ width: 125 }}>
-              <label>Webhook copies</label>
+              <label htmlFor="chaos-dup">Webhook copies</label>
               <input
+                id="chaos-dup"
                 type="number"
                 className="mono"
                 min={1}
@@ -239,7 +275,7 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
           )}
         </div>
 
-        {error && <div className="notice bad" style={{ marginTop: 12, marginBottom: 0 }}>{error}</div>}
+        {error && <div className="notice bad" role="alert" style={{ marginTop: 12, marginBottom: 0 }}>{error}</div>}
       </div>
 
       {latest && (
@@ -254,41 +290,41 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
             </span>
           </div>
           <div className="kpi-grid">
-          <div className="kpi">
-            <div className="kpi-label">Oversold invariant</div>
-            <div className={`kpi-value ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
-              {latest.oversoldSeats}
+            <div className="kpi">
+              <div className="kpi-label">Oversold invariant</div>
+              <div className={`kpi-value ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
+                {latest.oversoldSeats}
+              </div>
+              <div className="kpi-sub">
+                {latest.oversoldSeats === 0 ? 'Verified 0 duplicates' : 'Invariant violated'}
+              </div>
             </div>
-            <div className="kpi-sub">
-              {latest.oversoldSeats === 0 ? 'Verified 0 duplicates' : 'Invariant violated'}
+            <div className="kpi">
+              <div className="kpi-label">Throughput</div>
+              <div className="kpi-value accent">{Math.round(latest.requestsPerSecond).toLocaleString()}</div>
+              <div className="kpi-sub">requests / sec</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi-label">P95 latency</div>
+              <div className="kpi-value">{latest.p95LatencyMs.toFixed(1)}<span className="subtle"> ms</span></div>
+              <div className="kpi-sub mono">P99 {latest.p99LatencyMs.toFixed(1)} ms</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi-label">Successful holds</div>
+              <div className="kpi-value ok">{latest.successfulHolds}</div>
+              <div className="kpi-sub">{latest.rejectedHolds} rejected</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi-label">Idempotent replays</div>
+              <div className="kpi-value">{latest.duplicateReplays}</div>
+              <div className="kpi-sub">{latest.simulatedCrashesRecovered} crashes recovered</div>
+            </div>
+            <div className="kpi">
+              <div className="kpi-label">Tickets issued</div>
+              <div className="kpi-value accent">{latest.ticketsIssued}</div>
+              <div className="kpi-sub">{latest.confirmedBookings} confirmed</div>
             </div>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">Throughput</div>
-            <div className="kpi-value accent">{Math.round(latest.requestsPerSecond).toLocaleString()}</div>
-            <div className="kpi-sub">requests / sec</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">P95 latency</div>
-            <div className="kpi-value">{latest.p95LatencyMs.toFixed(1)}<span className="subtle"> ms</span></div>
-            <div className="kpi-sub mono">P99 {latest.p99LatencyMs.toFixed(1)} ms</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Successful holds</div>
-            <div className="kpi-value ok">{latest.successfulHolds}</div>
-            <div className="kpi-sub">{latest.rejectedHolds} rejected</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Idempotent replays</div>
-            <div className="kpi-value">{latest.duplicateReplays}</div>
-            <div className="kpi-sub">{latest.simulatedCrashesRecovered} crashes recovered</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Tickets issued</div>
-            <div className="kpi-value accent">{latest.ticketsIssued}</div>
-            <div className="kpi-sub">{latest.confirmedBookings} confirmed</div>
-          </div>
-        </div>
         </>
       )}
 
@@ -417,6 +453,17 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, onRefresh
           </div>
         )}
       </div>
+
+      {confirmResetOpen && (
+        <ConfirmModal
+          title="Reset event inventory?"
+          description={`This will permanently delete all reservations, payments, tickets, outbox events, and waiting-room entries for "${selectedEventName}". This action is audit-logged and cannot be undone.`}
+          confirmLabel="Reset event"
+          danger
+          onConfirm={handleResetConfirmed}
+          onCancel={() => setConfirmResetOpen(false)}
+        />
+      )}
     </div>
   );
 }

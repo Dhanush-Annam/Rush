@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 interface Props {
   category: string;
   compact?: boolean;
@@ -5,28 +7,31 @@ interface Props {
 
 /**
  * Editorial architectural SVG banners matching the dark graphite + stage-gold system.
- * Each category carries a distinct geometric motif from its physical venue world.
+ * Uses React useId() so gradient/pattern IDs stay globally unique across repeated cards.
  */
 export function EventArtwork({ category, compact = false }: Props) {
+  const uid = useId().replace(/:/g, '');
   const height = compact ? 92 : 168;
 
   if (category === 'FESTIVAL') {
+    const bgId = `fest-bg-${uid}`;
+    const beamId = `fest-beam-${uid}`;
     return (
       <div className={`artwork ${compact ? 'compact' : ''}`} style={{ height }}>
-        <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" className="artwork-svg">
+        <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" className="artwork-svg" aria-hidden="true">
           <defs>
-            <linearGradient id="fest-bg" x1="0" y1="0" x2="1" y2="1">
+            <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#1b1812" />
               <stop offset="100%" stopColor="#0f1218" />
             </linearGradient>
-            <linearGradient id="fest-beam" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={beamId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#e5a93c" stopOpacity="0.30" />
               <stop offset="100%" stopColor="#e5a93c" stopOpacity="0.0" />
             </linearGradient>
           </defs>
-          <rect width="400" height="160" fill="url(#fest-bg)" />
-          <polygon points="85,0 135,0 190,160 20,160" fill="url(#fest-beam)" />
-          <polygon points="265,0 315,0 380,160 210,160" fill="url(#fest-beam)" />
+          <rect width="400" height="160" fill={`url(#${bgId})`} />
+          <polygon points="85,0 135,0 190,160 20,160" fill={`url(#${beamId})`} />
+          <polygon points="265,0 315,0 380,160 210,160" fill={`url(#${beamId})`} />
           <path d="M0 128 Q100 94 200 122 T400 116 L400 160 L0 160 Z" fill="rgba(229,169,60,0.08)" />
           <path d="M0 136 Q100 108 200 130 T400 126" stroke="#e5a93c" strokeOpacity="0.45" strokeWidth="1.2" fill="none" />
           <path d="M0 146 Q100 122 200 140 T400 138" stroke="rgba(255,255,255,0.14)" strokeWidth="1" fill="none" />
@@ -38,16 +43,17 @@ export function EventArtwork({ category, compact = false }: Props) {
   }
 
   if (category === 'SPORTS') {
+    const bgId = `sp-bg-${uid}`;
     return (
       <div className={`artwork ${compact ? 'compact' : ''}`} style={{ height }}>
-        <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" className="artwork-svg">
+        <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" className="artwork-svg" aria-hidden="true">
           <defs>
-            <linearGradient id="sp-bg" x1="0" y1="0" x2="1" y2="1">
+            <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#101815" />
               <stop offset="100%" stopColor="#0f1218" />
             </linearGradient>
           </defs>
-          <rect width="400" height="160" fill="url(#sp-bg)" />
+          <rect width="400" height="160" fill={`url(#${bgId})`} />
           <ellipse cx="200" cy="115" rx="170" ry="62" stroke="#3fb96c" strokeOpacity="0.3" strokeWidth="1.2" fill="rgba(63,185,108,0.05)" />
           <ellipse cx="200" cy="115" rx="125" ry="44" stroke="rgba(255,255,255,0.1)" strokeWidth="1" fill="none" />
           <ellipse cx="200" cy="115" rx="68" ry="22" stroke="#3fb96c" strokeOpacity="0.4" strokeWidth="1" fill="none" />
@@ -62,20 +68,22 @@ export function EventArtwork({ category, compact = false }: Props) {
   }
 
   if (category === 'WORKSHOP') {
+    const bgId = `wk-bg-${uid}`;
+    const gridId = `wk-grid-${uid}`;
     return (
       <div className={`artwork ${compact ? 'compact' : ''}`} style={{ height }}>
-        <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" className="artwork-svg">
+        <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" className="artwork-svg" aria-hidden="true">
           <defs>
-            <linearGradient id="wk-bg" x1="0" y1="0" x2="1" y2="1">
+            <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#12161e" />
               <stop offset="100%" stopColor="#0d1016" />
             </linearGradient>
-            <pattern id="wk-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+            <pattern id={gridId} width="24" height="24" patternUnits="userSpaceOnUse">
               <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(255,255,255,0.045)" strokeWidth="1" />
             </pattern>
           </defs>
-          <rect width="400" height="160" fill="url(#wk-bg)" />
-          <rect width="400" height="160" fill="url(#wk-grid)" />
+          <rect width="400" height="160" fill={`url(#${bgId})`} />
+          <rect width="400" height="160" fill={`url(#${gridId})`} />
           <rect x="44" y="28" width="128" height="84" rx="5" fill="rgba(255,255,255,0.02)" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
           <circle cx="58" cy="40" r="2.5" fill="#e05252" fillOpacity="0.7" />
           <circle cx="68" cy="40" r="2.5" fill="#e5a93c" fillOpacity="0.7" />
@@ -93,17 +101,17 @@ export function EventArtwork({ category, compact = false }: Props) {
     );
   }
 
-  // CONCERT default — architectural acoustic arcs
+  const bgId = `co-bg-${uid}`;
   return (
     <div className={`artwork ${compact ? 'compact' : ''}`} style={{ height }}>
-      <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" className="artwork-svg">
+      <svg viewBox="0 0 400 160" preserveAspectRatio="xMidYMid slice" className="artwork-svg" aria-hidden="true">
         <defs>
-          <linearGradient id="co-bg" x1="0" y1="0" x2="1" y2="1">
+          <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor="#181512" />
             <stop offset="100%" stopColor="#0f1218" />
           </linearGradient>
         </defs>
-        <rect width="400" height="160" fill="url(#co-bg)" />
+        <rect width="400" height="160" fill={`url(#${bgId})`} />
         {[36, 62, 88, 114, 140, 166].map((r, i) => (
           <path
             key={r}

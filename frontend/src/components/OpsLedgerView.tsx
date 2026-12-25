@@ -1,18 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Database, Play, RefreshCw, RotateCcw, Search } from 'lucide-react';
-import { api, formatMoney, formatTimeShort } from '../api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Database, Lock, Play, RefreshCw, RotateCcw, Search } from 'lucide-react';
+import { ApiError, api, formatMoney, formatTimeShort } from '../api';
 import type {
+  AuditLogView,
   IdempotencyLedgerView,
   OutboxEventView,
   PaymentLedgerView,
   ReservationLedgerView,
   SystemHealthSnapshot,
+  UserView,
 } from '../types';
 
-type SubTab = 'outbox' | 'reservations' | 'payments' | 'idempotency';
+type SubTab = 'outbox' | 'reservations' | 'payments' | 'idempotency' | 'audit';
 const PAGE_SIZE = 12;
 
-export function OpsLedgerView() {
+interface Props {
+  user: UserView | null;
+  onOpenAuth: () => void;
+}
+
+export function OpsLedgerView({ user, onOpenAuth }: Props) {
   const [subtab, setSubtab] = useState<SubTab>('outbox');
   const [outboxFilter, setOutboxFilter] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -23,32 +30,50 @@ export function OpsLedgerView() {
   const [reservations, setReservations] = useState<ReservationLedgerView[]>([]);
   const [payments, setPayments] = useState<PaymentLedgerView[]>([]);
   const [idempotency, setIdempotency] = useState<IdempotencyLedgerView[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditLogView[]>([]);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function refresh() {
+  const isAdmin = user?.role === 'ADMIN';
+  const outboxFilterRef = useRef(outboxFilter);
+  outboxFilterRef.current = outboxFilter;
+
+  const refreshAll = useCallback(async () => {
+    if (!isAdmin) return;
     setBusy(true);
     try {
-      const [h, ob, rs, p, ik] = await Promise.all([
+      const [h, ob, rs, p, ik, al] = await Promise.all([
         api.systemHealth(),
-        api.listOutbox(outboxFilter, 120),
+        api.listOutbox(outboxFilterRef.current, 120),
         api.listReservations('ALL', 120),
         api.listPayments(undefined, 120),
         api.listIdempotency(120),
+        api.listAuditLogs(80),
       ]);
       setHealth(h);
       setOutbox(ob);
       setReservations(rs);
       setPayments(p);
       setIdempotency(ik);
+      setAuditLogs(al);
+    } catch (e) {
+      setNotice({ kind: 'bad', text: e instanceof ApiError ? e.displayMessage : (e as Error).message });
     } finally {
       setBusy(false);
     }
-  }
+  }, [isAdmin]);
 
   useEffect(() => {
-    refresh().catch(() => {});
-  }, [outboxFilter]);
+    refreshAll();
+  }, [refreshAll]);
+
+  // Refetch only the outbox table when switching its status filter.
+  useEffect(() => {
+    if (!isAdmin) return;
+    api.listOutbox(outboxFilter, 120)
+      .then(setOutbox)
+      .catch((e) => setNotice({ kind: 'bad', text: e instanceof ApiError ? e.displayMessage : (e as Error).message }));
+  }, [isAdmin, outboxFilter]);
 
   useEffect(() => {
     setPage(0);
@@ -110,6 +135,19 @@ export function OpsLedgerView() {
     [reservations, q],
   );
 
+  const filteredAudit = useMemo(
+    () =>
+      !q
+        ? auditLogs
+        : auditLogs.filter(
+            (a) =>
+              a.action.toLowerCase().includes(q) ||
+              a.actorEmail.toLowerCase().includes(q) ||
+              (a.targetId ?? '').toLowerCase().includes(q),
+          ),
+    [auditLogs, q],
+  );
+
   const activeTotal =
     subtab === 'outbox'
       ? filteredOutbox.length
@@ -117,24 +155,67 @@ export function OpsLedgerView() {
       ? filteredReservations.length
       : subtab === 'payments'
       ? filteredPayments.length
-      : filteredIdem.length;
+      : subtab === 'idempotency'
+      ? filteredIdem.length
+      : filteredAudit.length;
   const pageCount = Math.max(1, Math.ceil(activeTotal / PAGE_SIZE));
   const sliceStart = page * PAGE_SIZE;
   const pagedOutbox = filteredOutbox.slice(sliceStart, sliceStart + PAGE_SIZE);
   const pagedReservations = filteredReservations.slice(sliceStart, sliceStart + PAGE_SIZE);
   const pagedPayments = filteredPayments.slice(sliceStart, sliceStart + PAGE_SIZE);
   const pagedIdem = filteredIdem.slice(sliceStart, sliceStart + PAGE_SIZE);
+  const pagedAudit = filteredAudit.slice(sliceStart, sliceStart + PAGE_SIZE);
 
   async function handleDrain() {
-    const res = await api.drainOutbox();
-    setNotice(`Drained ${res.drained} pending outbox event(s).`);
-    await refresh();
+    setBusy(true);
+    try {
+      const res = await api.drainOutbox();
+      setNotice({ kind: 'ok', text: `Drained ${res.drained} pending outbox event(s).` });
+      await refreshAll();
+    } catch (e) {
+      setNotice({ kind: 'bad', text: e instanceof ApiError ? e.displayMessage : (e as Error).message });
+      setBusy(false);
+    }
   }
 
   async function handleReplay(id: number) {
-    const res = await api.replayOutbox(id);
-    setNotice(`Replayed outbox event #${res.replayedId} (drained ${res.drained}).`);
-    await refresh();
+    setBusy(true);
+    try {
+      const res = await api.replayOutbox(id);
+      setNotice({ kind: 'ok', text: `Replayed outbox event #${res.replayedId} (drained ${res.drained}).` });
+      await refreshAll();
+    } catch (e) {
+      setNotice({ kind: 'bad', text: e instanceof ApiError ? e.displayMessage : (e as Error).message });
+      setBusy(false);
+    }
+  }
+
+  if (!isAdmin) {
+    return (
+      <div>
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Ops &amp; ledger inspector</h1>
+            <p className="page-desc">
+              Protected operational console for outbox events, payment states, idempotency keys, and audit logs
+            </p>
+          </div>
+        </div>
+        <div className="panel" style={{ textAlign: 'center', padding: '48px 24px' }}>
+          <Lock size={28} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 10 }} />
+          <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>
+            Organizer (ADMIN) authentication required
+          </div>
+          <p className="muted" style={{ margin: '0 auto 18px', maxWidth: 440 }}>
+            Operational telemetry, ledgers, and outbox replay controls expose sensitive system metadata and require an ADMIN session token.
+          </p>
+          <button className="btn btn-primary" onClick={onOpenAuth}>
+            <Lock size={14} strokeWidth={1.6} />
+            Sign in as organizer
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const poolPct = health ? Math.round((health.hikariActive / Math.max(1, health.hikariMax)) * 100) : 0;
@@ -146,7 +227,7 @@ export function OpsLedgerView() {
         <div>
           <h1 className="page-title">Ops &amp; ledger inspector</h1>
           <p className="page-desc">
-            Inspect transactional outbox rows, payment states, idempotency fingerprints, and connection pool health
+            Inspect transactional outbox rows, payment states, idempotency fingerprints, audit logs, and connection pool health
           </p>
         </div>
         <div className="header-actions">
@@ -154,14 +235,14 @@ export function OpsLedgerView() {
             <Play size={14} strokeWidth={1.6} />
             Drain outbox
           </button>
-          <button className="btn" onClick={refresh} disabled={busy}>
+          <button className="btn" onClick={refreshAll} disabled={busy}>
             <RefreshCw size={14} strokeWidth={1.6} />
             Refresh
           </button>
         </div>
       </div>
 
-      {notice && <div className="notice ok">{notice}</div>}
+      {notice && <div className={`notice ${notice.kind}`} role="status">{notice.text}</div>}
 
       {health && (
         <div className="kpi-grid">
@@ -230,6 +311,9 @@ export function OpsLedgerView() {
           <button className={`subtab ${subtab === 'idempotency' ? 'active' : ''}`} onClick={() => setSubtab('idempotency')}>
             Idempotency ({filteredIdem.length})
           </button>
+          <button className={`subtab ${subtab === 'audit' ? 'active' : ''}`} onClick={() => setSubtab('audit')}>
+            Audit log ({filteredAudit.length})
+          </button>
         </div>
 
         <div className="row">
@@ -244,11 +328,12 @@ export function OpsLedgerView() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter rows..."
+              aria-label="Filter ledger rows"
               style={{ width: '100%', paddingLeft: 32 }}
             />
           </div>
           {subtab === 'outbox' && (
-            <select value={outboxFilter} onChange={(e) => setOutboxFilter(e.target.value)}>
+            <select value={outboxFilter} onChange={(e) => setOutboxFilter(e.target.value)} aria-label="Filter outbox status">
               <option value="ALL">All statuses</option>
               <option value="PENDING">PENDING</option>
               <option value="PUBLISHED">PUBLISHED</option>
@@ -298,7 +383,7 @@ export function OpsLedgerView() {
                         <td>{formatTimeShort(ev.publishedAt)}</td>
                         <td onClick={(e) => e.stopPropagation()}>
                           {ev.status !== 'PUBLISHED' ? (
-                            <button className="btn btn-sm" onClick={() => handleReplay(ev.id)}>
+                            <button className="btn btn-sm" onClick={() => handleReplay(ev.id)} disabled={busy}>
                               <RotateCcw size={12} strokeWidth={1.6} />
                               Replay
                             </button>
@@ -451,6 +536,50 @@ export function OpsLedgerView() {
                     <td>{formatTimeShort(k.createdAt)}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {subtab === 'audit' && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Actor</th>
+                  <th>Action</th>
+                  <th>Target</th>
+                  <th>Details</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody className="mono">
+                {pagedAudit.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 24 }}>
+                      No privileged audit events recorded yet
+                    </td>
+                  </tr>
+                ) : (
+                  pagedAudit.map((a) => (
+                    <tr key={a.id}>
+                      <td>#{a.id}</td>
+                      <td>{a.actorEmail}</td>
+                      <td>
+                        <span className="pill accent">{a.action}</span>
+                      </td>
+                      <td>
+                        {a.targetType}
+                        {a.targetId ? `:${a.targetId.slice(0, 8)}` : ''}
+                      </td>
+                      <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {a.details}
+                      </td>
+                      <td>{formatTimeShort(a.createdAt)}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

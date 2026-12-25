@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Lock, Plus } from 'lucide-react';
-import { api, formatMoney } from '../api';
+import { ApiError, api, formatMoney } from '../api';
 import type { EventSummary, UserView } from '../types';
 
 interface Props {
@@ -52,7 +52,7 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
       setDescription('');
       onEventsChanged();
     } catch (err) {
-      setNotice({ kind: 'bad', text: (err as Error).message });
+      setNotice({ kind: 'bad', text: err instanceof ApiError ? err.displayMessage : (err as Error).message });
     } finally {
       setBusy(false);
     }
@@ -65,7 +65,7 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
       setNotice({ kind: 'ok', text: `Updated event status to ${status.replace('_', ' ')}.` });
       onEventsChanged();
     } catch (err) {
-      setNotice({ kind: 'bad', text: (err as Error).message });
+      setNotice({ kind: 'bad', text: err instanceof ApiError ? err.displayMessage : (err as Error).message });
     } finally {
       setBusy(false);
     }

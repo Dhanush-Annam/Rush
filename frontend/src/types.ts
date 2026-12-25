@@ -214,6 +214,17 @@ export interface ReservationLedgerView {
   createdAt: string;
 }
 
+export interface AuditLogView {
+  id: number;
+  actorId: string | null;
+  actorEmail: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  details: string;
+  createdAt: string;
+}
+
 export interface SystemHealthSnapshot {
   postgresVersion: string;
   redisUp: boolean;

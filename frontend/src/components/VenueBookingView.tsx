@@ -8,7 +8,7 @@ import {
   Ticket,
   Users,
 } from 'lucide-react';
-import { api, formatMoney } from '../api';
+import { ApiError, api, formatMoney } from '../api';
 import type {
   EventMetricsSnapshot,
   EventSummary,
@@ -16,6 +16,7 @@ import type {
   HoldStrategy,
   QueueStatusResponse,
   SeatView,
+  UserView,
 } from '../types';
 
 interface Props {
@@ -26,12 +27,18 @@ interface Props {
   metrics: EventMetricsSnapshot | null;
   liveFeed: { id: number; seatId: string; status: string; ts: string }[];
   activeUserId: string;
+  user: UserView | null;
+  onOpenAuth: () => void;
   onRefresh: () => void;
   onBackToCatalog: () => void;
   onOpenTickets: () => void;
 }
 
 const PREMIUM_TIERS = new Set(['VIP', 'FRONT PIT', 'CLUB LOUNGE', 'FRONT ROW', 'EXECUTIVE']);
+
+function errMsg(err: unknown): string {
+  return err instanceof ApiError ? err.displayMessage : (err as Error).message;
+}
 
 export function VenueBookingView({
   events,
@@ -41,6 +48,8 @@ export function VenueBookingView({
   metrics,
   liveFeed,
   activeUserId,
+  user,
+  onOpenAuth,
   onRefresh,
   onBackToCatalog,
   onOpenTickets,
@@ -56,12 +65,20 @@ export function VenueBookingView({
   const [holdTotalSec, setHoldTotalSec] = useState(120);
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) ?? null;
-
+  const isAdmin = user?.role === 'ADMIN';
   const holdStorageKey = `rush_active_hold:${selectedEventId}:${userId.trim()}`;
 
   useEffect(() => {
     setUserId(activeUserId);
   }, [activeUserId]);
+
+  // Clear transient checkout feedback when switching events.
+  useEffect(() => {
+    setNotice(null);
+    setQueueStatus(null);
+    setLastIdemKey(null);
+    setActiveHold(null);
+  }, [selectedEventId]);
 
   // Restore unexpired active hold after page reload so checkout state is never lost.
   useEffect(() => {
@@ -94,17 +111,36 @@ export function VenueBookingView({
     }
   }, [activeHold, holdStorageKey, selectedEventId, userId]);
 
+  // Run countdown timer ONLY while an active hold exists to avoid wasted background re-renders.
   useEffect(() => {
+    if (!activeHold) return;
+    setNowMs(Date.now());
     const t = setInterval(() => setNowMs(Date.now()), 500);
     return () => clearInterval(t);
-  }, []);
+  }, [activeHold]);
+
+  const secondsLeft = activeHold
+    ? Math.max(0, Math.ceil((new Date(activeHold.expiresAt).getTime() - nowMs) / 1000))
+    : 0;
+
+  // Cleanly expire the active hold card once the local countdown elapses.
+  useEffect(() => {
+    if (activeHold && new Date(activeHold.expiresAt).getTime() <= nowMs) {
+      const expiredCode = activeHold.seatCode;
+      setActiveHold(null);
+      setNotice({
+        kind: 'warn',
+        text: `Hold on seat ${expiredCode} expired and has been returned to inventory.`,
+      });
+      onRefresh();
+    }
+  }, [activeHold, nowMs, onRefresh]);
 
   useEffect(() => {
     if (!selectedEventId || !userId.trim()) return;
     api.getQueueStatus(selectedEventId, userId.trim()).then(setQueueStatus).catch(() => {});
   }, [selectedEventId, userId]);
 
-  // Group seats by section in order of appearance, then by row.
   const sections = useMemo(() => {
     const secMap = new Map<string, { priceCents: number; rows: Map<string, SeatView[]> }>();
     for (const s of seats) {
@@ -134,9 +170,6 @@ export function VenueBookingView({
     return map;
   }, [seats]);
 
-  const secondsLeft = activeHold
-    ? Math.max(0, Math.ceil((new Date(activeHold.expiresAt).getTime() - nowMs) / 1000))
-    : 0;
   const holdPct = activeHold ? Math.min(100, Math.max(0, (secondsLeft / Math.max(1, holdTotalSec)) * 100)) : 0;
 
   async function handleJoinQueue() {
@@ -152,7 +185,7 @@ export function VenueBookingView({
             : `Joined FIFO waiting room at position #${res.position}.`,
       });
     } catch (e) {
-      setNotice({ kind: 'bad', text: (e as Error).message });
+      setNotice({ kind: 'bad', text: errMsg(e) });
     } finally {
       setBusy(false);
     }
@@ -169,7 +202,7 @@ export function VenueBookingView({
         text: `Promoted ${p.promotedCount} user(s); ${p.remainingWaiting} still waiting.`,
       });
     } catch (e) {
-      setNotice({ kind: 'bad', text: (e as Error).message });
+      setNotice({ kind: 'bad', text: errMsg(e) });
     } finally {
       setBusy(false);
     }
@@ -197,7 +230,7 @@ export function VenueBookingView({
       });
       onRefresh();
     } catch (e) {
-      setNotice({ kind: 'bad', text: (e as Error).message });
+      setNotice({ kind: 'bad', text: errMsg(e) });
       onRefresh();
     } finally {
       setBusy(false);
@@ -214,7 +247,7 @@ export function VenueBookingView({
       setLastIdemKey(null);
       onRefresh();
     } catch (e) {
-      setNotice({ kind: 'bad', text: (e as Error).message });
+      setNotice({ kind: 'bad', text: errMsg(e) });
     } finally {
       setBusy(false);
     }
@@ -257,7 +290,7 @@ export function VenueBookingView({
     } catch (e) {
       setNotice({
         kind: 'bad',
-        text: `${(e as Error).message} — click "Retry same key" to verify idempotent recovery.`,
+        text: `${errMsg(e)} — click "Retry same idempotency key" to verify idempotent recovery.`,
       });
       onRefresh();
     } finally {
@@ -289,10 +322,8 @@ export function VenueBookingView({
         <div className="header-actions">
           <select
             value={selectedEventId}
-            onChange={(e) => {
-              setActiveHold(null);
-              onSelectEvent(e.target.value);
-            }}
+            onChange={(e) => onSelectEvent(e.target.value)}
+            aria-label="Select event"
             style={{ width: 270, maxWidth: '100%' }}
           >
             {events.map((ev) => (
@@ -301,7 +332,11 @@ export function VenueBookingView({
               </option>
             ))}
           </select>
-          <select value={strategy} onChange={(e) => setStrategy(e.target.value as HoldStrategy)}>
+          <select
+            value={strategy}
+            onChange={(e) => setStrategy(e.target.value as HoldStrategy)}
+            aria-label="Select concurrency strategy"
+          >
             <option value="POSTGRES_CONDITIONAL">PG Conditional CTE</option>
             <option value="POSTGRES_PESSIMISTIC">PG Pessimistic Lock</option>
             <option value="REDIS_GATE_POSTGRES">Redis Gate + PG</option>
@@ -340,7 +375,7 @@ export function VenueBookingView({
         </div>
       )}
 
-      {notice && <div className={`notice ${notice.kind}`}>{notice.text}</div>}
+      {notice && <div className={`notice ${notice.kind}`} role="status">{notice.text}</div>}
 
       <div className="booking-layout">
         <div className="panel">
@@ -354,7 +389,7 @@ export function VenueBookingView({
 
           <div className="venue-canvas">
             <div className="stage-arc-wrap">
-              <svg width="420" height="44" viewBox="0 0 420 44" fill="none" style={{ maxWidth: '100%' }}>
+              <svg width="420" height="44" viewBox="0 0 420 44" fill="none" style={{ maxWidth: '100%' }} aria-hidden="true">
                 <path
                   d="M20 38 Q210 2 400 38"
                   stroke="rgba(229, 169, 60, 0.55)"
@@ -394,6 +429,7 @@ export function VenueBookingView({
                               }`}
                               disabled={busy || (!isMine && s.status !== 'AVAILABLE')}
                               onClick={() => handleHoldSeat(s)}
+                              aria-label={`Seat ${s.seatCode}, ${s.section}, ${formatMoney(s.priceCents)}, ${isMine ? 'held by you' : s.status.toLowerCase()}`}
                               title={`${s.seatCode} · ${s.section} · ${formatMoney(s.priceCents)} · v${s.version} · ${s.status}`}
                             >
                               {s.seatNumber}
@@ -530,8 +566,9 @@ export function VenueBookingView({
             </div>
 
             <div className="field" style={{ marginBottom: 10 }}>
-              <label>Acting user identifier</label>
+              <label htmlFor="booking-user-id">Acting user identifier</label>
               <input
+                id="booking-user-id"
                 type="text"
                 className="mono"
                 value={userId}
@@ -548,9 +585,15 @@ export function VenueBookingView({
               <button className="btn btn-sm btn-primary" disabled={busy} onClick={handleJoinQueue}>
                 Join queue
               </button>
-              <button className="btn btn-sm" disabled={busy} onClick={handlePromoteQueue}>
-                Promote +10
-              </button>
+              {isAdmin ? (
+                <button className="btn btn-sm" disabled={busy} onClick={handlePromoteQueue}>
+                  Promote +10
+                </button>
+              ) : (
+                <button className="btn btn-sm" onClick={onOpenAuth} title="Admin sign-in required for manual promotion">
+                  Admin promote
+                </button>
+              )}
             </div>
 
             {queueStatus?.admissionToken && (

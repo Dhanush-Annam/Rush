@@ -1,4 +1,5 @@
 import type {
+  AuditLogView,
   AuthResponse,
   CreateEventRequest,
   EventMetricsSnapshot,
@@ -20,6 +21,36 @@ import type {
 } from './types';
 
 const TOKEN_STORAGE_KEY = 'rush_auth_token';
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly requestId?: string;
+  readonly fieldErrors?: Record<string, string>;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId?: string,
+    fieldErrors?: Record<string, string>,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+    this.fieldErrors = fieldErrors;
+  }
+
+  get displayMessage(): string {
+    if (this.requestId) {
+      return `${this.message} (ref: ${this.requestId.slice(0, 8)})`;
+    }
+    return this.message;
+  }
+}
 
 export function getStoredToken(): string | null {
   try {
@@ -41,7 +72,7 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+async function request<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   const token = getStoredToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -51,18 +82,47 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(url, { ...init, headers });
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const err = await res.json();
-      message = err.detail || err.title || message;
-    } catch {
-      // fall through
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), init?.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(url, {
+      ...init,
+      headers,
+      signal: init?.signal ?? controller.signal,
+    });
+    if (!res.ok) {
+      let message = `Request failed (${res.status})`;
+      let code = `HTTP_${res.status}`;
+      let requestId = res.headers.get('X-Request-Id') ?? undefined;
+      let fieldErrors: Record<string, string> | undefined;
+      try {
+        const err = (await res.json()) as {
+          detail?: string;
+          title?: string;
+          code?: string;
+          requestId?: string;
+          errors?: Record<string, string>;
+        };
+        message = err.detail || err.title || message;
+        code = err.code || err.title || code;
+        requestId = err.requestId || requestId;
+        fieldErrors = err.errors;
+      } catch {
+        // non-JSON error body
+      }
+      throw new ApiError(res.status, code, message, requestId, fieldErrors);
     }
-    throw new Error(message);
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    if ((err as Error).name === 'AbortError') {
+      throw new ApiError(408, 'REQUEST_TIMEOUT', 'Request timed out. Please retry.');
+    }
+    throw new ApiError(0, 'NETWORK_ERROR', 'Unable to reach the Rush server. Verify the backend is running.');
+  } finally {
+    clearTimeout(timeout);
   }
-  return res.json() as Promise<T>;
 }
 
 export function formatMoney(cents: number, currency = 'INR'): string {
@@ -174,7 +234,7 @@ export const api = {
   getTickets: (userId: string) =>
     request<TicketView[]>(`/api/tickets?userId=${encodeURIComponent(userId)}`),
 
-  // Chaos Lab / Simulations
+  // Chaos Lab / Simulations (ADMIN only)
   runSimulation: (payload: {
     eventId: string;
     scenario: ScenarioType;
@@ -186,6 +246,7 @@ export const api = {
   }) =>
     request<SimulationResult>('/api/simulations/run', {
       method: 'POST',
+      timeoutMs: 60_000,
       body: JSON.stringify(payload),
     }),
   listSimulationHistory: (limit = 30) =>
@@ -195,7 +256,7 @@ export const api = {
       method: 'POST',
     }),
 
-  // Ops & Ledger
+  // Ops & Ledger (ADMIN only)
   listOutbox: (status = 'ALL', limit = 60) =>
     request<OutboxEventView[]>(`/api/ops/outbox?status=${status}&limit=${limit}`),
   replayOutbox: (id: number) =>
@@ -212,5 +273,7 @@ export const api = {
     request<IdempotencyLedgerView[]>(`/api/ops/idempotency?limit=${limit}`),
   listReservations: (status = 'ALL', limit = 120) =>
     request<ReservationLedgerView[]>(`/api/ops/reservations?status=${status}&limit=${limit}`),
+  listAuditLogs: (limit = 80) =>
+    request<AuditLogView[]>(`/api/ops/audit?limit=${limit}`),
   systemHealth: () => request<SystemHealthSnapshot>('/api/ops/system'),
 };

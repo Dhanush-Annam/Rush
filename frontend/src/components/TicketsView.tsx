@@ -1,37 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Printer, RefreshCw, ShieldCheck, Ticket } from 'lucide-react';
-import { api, formatTimeShort } from '../api';
+import { Lock, Printer, RefreshCw, ShieldCheck, Ticket } from 'lucide-react';
+import { ApiError, api, formatTimeShort } from '../api';
 import type { TicketView } from '../types';
 
 interface Props {
   activeUserId: string;
+  onOpenAuth: () => void;
   onGoToEvents: () => void;
 }
 
-export function TicketsView({ activeUserId, onGoToEvents }: Props) {
+export function TicketsView({ activeUserId, onOpenAuth, onGoToEvents }: Props) {
   const [lookupId, setLookupId] = useState(activeUserId);
   const [tickets, setTickets] = useState<TicketView[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
 
   useEffect(() => {
     setLookupId(activeUserId);
   }, [activeUserId]);
 
-  async function load(uid: string) {
+  const load = useCallback(async (uid: string) => {
     if (!uid.trim()) return;
     setLoading(true);
+    setError(null);
     try {
       const list = await api.getTickets(uid.trim());
       setTickets(list);
+    } catch (err) {
+      setTickets([]);
+      setError(err instanceof ApiError ? err : new ApiError(0, 'ERROR', (err as Error).message));
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    load(lookupId).catch(() => {});
-  }, [lookupId]);
+    load(lookupId);
+  }, [lookupId, load]);
 
   return (
     <div>
@@ -49,6 +55,7 @@ export function TicketsView({ activeUserId, onGoToEvents }: Props) {
             value={lookupId}
             onChange={(e) => setLookupId(e.target.value)}
             placeholder="User ID"
+            aria-label="Ticket owner user ID"
             style={{ width: 200 }}
           />
           <button className="btn" onClick={() => load(lookupId)} disabled={loading}>
@@ -64,7 +71,19 @@ export function TicketsView({ activeUserId, onGoToEvents }: Props) {
         </div>
       </div>
 
-      {tickets.length === 0 ? (
+      {error && (
+        <div className="notice bad" style={{ justifyContent: 'space-between' }} role="alert">
+          <span>{error.displayMessage}</span>
+          {(error.status === 401 || error.status === 403) && (
+            <button className="btn btn-sm btn-primary" onClick={onOpenAuth}>
+              <Lock size={12} strokeWidth={1.6} />
+              Sign in
+            </button>
+          )}
+        </div>
+      )}
+
+      {!error && tickets.length === 0 && !loading ? (
         <div className="panel" style={{ textAlign: 'center', padding: '48px 24px' }}>
           <Ticket size={28} strokeWidth={1.4} style={{ color: 'var(--text-3)', marginBottom: 10 }} />
           <div style={{ fontSize: 15, fontWeight: 500, marginBottom: 6 }}>

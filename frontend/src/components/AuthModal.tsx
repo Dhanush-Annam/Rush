@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { api, setStoredToken } from '../api';
+import { ApiError, api, setStoredToken } from '../api';
 import type { UserView } from '../types';
 
 interface Props {
@@ -10,11 +10,19 @@ interface Props {
 
 export function AuthModal({ onClose, onAuthenticated }: Props) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('organizer@rush.local');
+  const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [password, setPassword] = useState('organizer123');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -29,7 +37,7 @@ export function AuthModal({ onClose, onAuthenticated }: Props) {
       onAuthenticated(res.user);
       onClose();
     } catch (err) {
-      setError((err as Error).message);
+      setError(err instanceof ApiError ? err.displayMessage : (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -37,10 +45,16 @@ export function AuthModal({ onClose, onAuthenticated }: Props) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="panel-head" style={{ marginBottom: 14 }}>
           <div>
-            <h2>{mode === 'login' ? 'Sign in to Rush' : 'Create account'}</h2>
+            <h2 id="auth-modal-title">{mode === 'login' ? 'Sign in to Rush' : 'Create account'}</h2>
             <div className="subtle">Salted PBKDF2-HMAC-SHA256 + signed session token</div>
           </div>
           <button className="btn btn-sm" onClick={onClose} aria-label="Close">
@@ -51,6 +65,7 @@ export function AuthModal({ onClose, onAuthenticated }: Props) {
         <div className="subtabs" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
           <button
             className={`subtab ${mode === 'login' ? 'active' : ''}`}
+            type="button"
             onClick={() => {
               setMode('login');
               setError(null);
@@ -60,6 +75,7 @@ export function AuthModal({ onClose, onAuthenticated }: Props) {
           </button>
           <button
             className={`subtab ${mode === 'register' ? 'active' : ''}`}
+            type="button"
             onClick={() => {
               setMode('register');
               setEmail('');
@@ -71,39 +87,47 @@ export function AuthModal({ onClose, onAuthenticated }: Props) {
           </button>
         </div>
 
-        {error && <div className="notice bad">{error}</div>}
+        {error && <div className="notice bad" role="alert">{error}</div>}
 
         <form className="stack" onSubmit={submit}>
           {mode === 'register' && (
             <div className="field">
-              <label>Full name</label>
+              <label htmlFor="auth-name">Full name</label>
               <input
+                id="auth-name"
                 type="text"
                 required
+                minLength={2}
+                maxLength={80}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Demo Attendee"
+                placeholder="Your full name"
               />
             </div>
           )}
           <div className="field">
-            <label>Email</label>
+            <label htmlFor="auth-email">Email</label>
             <input
+              id="auth-email"
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@example.com"
             />
           </div>
           <div className="field">
-            <label>Password</label>
+            <label htmlFor="auth-password">Password</label>
             <input
+              id="auth-password"
               type="password"
               required
+              minLength={mode === 'register' ? 8 : 1}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 6 characters"
+              placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter password'}
             />
           </div>
 
@@ -114,7 +138,9 @@ export function AuthModal({ onClose, onAuthenticated }: Props) {
 
         {mode === 'login' && (
           <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
-            <div className="subtle" style={{ marginBottom: 8 }}>Quick fill demo accounts</div>
+            <div className="subtle" style={{ marginBottom: 8 }}>
+              Local dev sandbox accounts (disabled in prod profile)
+            </div>
             <div className="row">
               <button
                 type="button"
