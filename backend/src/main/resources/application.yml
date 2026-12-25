@@ -31,6 +31,9 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
 
 logging:
   pattern:
@@ -56,6 +59,7 @@ management:
         rush.confirm.duration: true
 
 rush:
+  seed-demo-users: ${RUSH_SEED_DEMO_USERS:true}
   hold:
     ttl-seconds: ${RUSH_HOLD_TTL_SECONDS:120}
     default-strategy: ${RUSH_HOLD_STRATEGY:POSTGRES_CONDITIONAL}
@@ -82,3 +86,14 @@ rush:
     enabled: ${RUSH_RATE_LIMIT_ENABLED:true}
     max-requests: ${RUSH_RATE_LIMIT_MAX_REQUESTS:100}
     window-seconds: ${RUSH_RATE_LIMIT_WINDOW_SECONDS:10}
+  security:
+    session-secret: ${RUSH_SESSION_SECRET:}
+    webhook-secret: ${RUSH_WEBHOOK_SECRET:}
+    enforce-auth: ${RUSH_ENFORCE_AUTH:false}
+    enforce-webhook-signature: ${RUSH_ENFORCE_WEBHOOK_SIGNATURE:false}
+  chaos:
+    enabled: ${RUSH_CHAOS_ENABLED:true}
+  cors:
+    allowed-origin-patterns:
+      - "http://localhost:*"
+      - "http://127.0.0.1:*"

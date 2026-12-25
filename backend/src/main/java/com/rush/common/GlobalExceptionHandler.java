@@ -1,11 +1,20 @@
 package com.rush.common;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
 import java.util.Map;
@@ -14,13 +23,11 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     @ExceptionHandler(ApiException.class)
     public ProblemDetail handleApiException(ApiException ex) {
-        ProblemDetail detail = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
-        detail.setTitle(ex.getCode());
-        detail.setProperty("code", ex.getCode());
-        detail.setProperty("timestamp", Instant.now().toString());
-        return detail;
+        return problem(ex.getStatus(), ex.getCode(), ex.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -31,23 +38,67 @@ public class GlobalExceptionHandler {
                         fe -> fe.getDefaultMessage() == null ? "Invalid value" : fe.getDefaultMessage(),
                         (a, b) -> a
                 ));
-        ProblemDetail detail = ProblemDetail.forStatusAndDetail(
-                HttpStatus.BAD_REQUEST,
-                "Request validation failed"
-        );
-        detail.setTitle("VALIDATION_ERROR");
-        detail.setProperty("code", "VALIDATION_ERROR");
+        ProblemDetail detail = problem(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Request validation failed");
         detail.setProperty("errors", fieldErrors);
-        detail.setProperty("timestamp", Instant.now().toString());
         return detail;
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "Request body is missing or invalid JSON");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ProblemDetail handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", "Invalid value for parameter '" + ex.getName() + "'");
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ProblemDetail handleMissingParam(MissingServletRequestParameterException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "MISSING_PARAMETER", "Missing required parameter '" + ex.getParameterName() + "'");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ProblemDetail handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return problem(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", ex.getMessage());
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ProblemDetail handleNoResource(NoResourceFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, "NOT_FOUND", "Requested resource does not exist");
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation [req={}]: {}", MDC.get(RequestCorrelationFilter.MDC_KEY), ex.getMostSpecificCause().getMessage());
+        return problem(HttpStatus.CONFLICT, "CONFLICT", "Request conflicts with existing data constraints");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
-        ProblemDetail detail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
-        detail.setTitle("INVALID_ARGUMENT");
-        detail.setProperty("code", "INVALID_ARGUMENT");
+        return problem(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", ex.getMessage());
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ProblemDetail handleUnexpected(Exception ex) {
+        String requestId = MDC.get(RequestCorrelationFilter.MDC_KEY);
+        log.error("Unhandled exception [req={}]", requestId, ex);
+        return problem(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR",
+                "An unexpected error occurred. Reference requestId=" + (requestId == null ? "unknown" : requestId)
+        );
+    }
+
+    private ProblemDetail problem(HttpStatus status, String code, String message) {
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(status, message);
+        detail.setTitle(code);
+        detail.setProperty("code", code);
         detail.setProperty("timestamp", Instant.now().toString());
+        String requestId = MDC.get(RequestCorrelationFilter.MDC_KEY);
+        if (requestId != null && !requestId.isBlank()) {
+            detail.setProperty("requestId", requestId);
+        }
         return detail;
     }
 }

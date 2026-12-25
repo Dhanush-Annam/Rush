@@ -14,6 +14,12 @@ import java.time.Clock;
 @EnableConfigurationProperties(RushProperties.class)
 public class RushConfig implements WebMvcConfigurer {
 
+    private final RushProperties properties;
+
+    public RushConfig(RushProperties properties) {
+        this.properties = properties;
+    }
+
     @Bean
     public Clock clock() {
         return Clock.systemUTC();
@@ -21,10 +27,12 @@ public class RushConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        String[] origins = properties.cors().allowedOriginPatterns().toArray(String[]::new);
         registry.addMapping("/api/**")
-                .allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*")
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                .allowedHeaders("*")
+                .allowedOriginPatterns(origins)
+                .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                .allowedHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-Admission-Token", "X-Request-Id", "X-Rush-Signature")
+                .exposedHeaders("X-Request-Id", "X-RateLimit-Remaining")
                 .maxAge(3600);
     }
 }

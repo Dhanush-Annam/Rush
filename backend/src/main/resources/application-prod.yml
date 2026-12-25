@@ -1,15 +1,29 @@
-# Production profile — strict security & admission control.
+# Production profile — strict security, admission control, and structured JSON logging.
 # Activate with: SPRING_PROFILES_ACTIVE=prod
+# Required env vars: RUSH_ADMISSION_SECRET (>=32 chars), RUSH_WEBHOOK_SECRET (>=32 chars),
+#                    RUSH_CORS_ORIGINS, DATABASE_URL, POSTGRES_USER, POSTGRES_PASSWORD, REDIS_HOST
 rush:
   seed-demo-users: false
   admission:
     enforce: true
+  security:
+    enforce-auth: true
+    enforce-webhook-signature: true
+  chaos:
+    enabled: false
   rate-limit:
     enabled: true
     max-requests: 30
     window-seconds: 10
   hold:
     default-strategy: REDIS_GATE_POSTGRES
+  cors:
+    allowed-origin-patterns: ${RUSH_CORS_ORIGINS:https://rush.example.com}
+
+logging:
+  structured:
+    format:
+      console: ecs
 
 management:
   endpoint:

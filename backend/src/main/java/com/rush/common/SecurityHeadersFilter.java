@@ -20,7 +20,12 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
         response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-        if (request.getRequestURI().startsWith("/api/auth/") || request.getRequestURI().startsWith("/api/tickets")) {
+        response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+        if (request.isSecure() || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"))) {
+            response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+        }
+        String uri = request.getRequestURI();
+        if (uri.startsWith("/api/auth/") || uri.startsWith("/api/tickets") || uri.startsWith("/api/ops/")) {
             response.setHeader("Cache-Control", "no-store");
         }
         filterChain.doFilter(request, response);
