@@ -22,6 +22,7 @@ import type {
   AppView,
   EventMetricsSnapshot,
   EventSummary,
+  PlatformOverview,
   SeatView,
   UserView,
 } from './types';
@@ -32,6 +33,7 @@ export function App() {
   const initialRoute = parseRoute(window.location.pathname);
   const [view, setView] = useState<AppView>(initialRoute.view);
   const [events, setEvents] = useState<EventSummary[]>([]);
+  const [stats, setStats] = useState<PlatformOverview | null>(null);
   const [eventsLoading, setEventsLoading] = useState(true);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState(initialRoute.eventId ?? '');
@@ -83,8 +85,12 @@ export function App() {
     setEventsLoading(true);
     setEventsError(null);
     try {
-      const list = await api.listEvents();
+      const [list, overview] = await Promise.all([
+        api.listEvents(),
+        api.getPlatformOverview().catch(() => null),
+      ]);
       setEvents(list);
+      if (overview) setStats(overview);
       setSelectedEventId((prev) => {
         if (prev && list.some((e) => e.id === prev)) return prev;
         const flagship =
@@ -120,6 +126,7 @@ export function App() {
     metricsTimerRef.current = setTimeout(() => {
       metricsTimerRef.current = null;
       api.getMetrics(eventId).then(setMetrics).catch(() => {});
+      api.getPlatformOverview().then(setStats).catch(() => {});
     }, 350);
   }, []);
 
@@ -369,6 +376,7 @@ export function App() {
         {view === 'events' && (
           <EventsCatalogView
             events={events}
+            stats={stats}
             loading={eventsLoading}
             onOpenEvent={openEventBooking}
             onOpenChaos={openEventChaos}
@@ -390,6 +398,8 @@ export function App() {
             liveFeed={liveFeed}
             activeUserId={activeUserId}
             user={user}
+            holdTtlSeconds={stats?.holdTtlSeconds ?? null}
+            chaosEnabled={stats?.chaosEnabled ?? true}
             onOpenAuth={() => setAuthOpen(true)}
             onRefresh={handleRefresh}
             onBackToCatalog={() => navigate('events')}
@@ -414,6 +424,7 @@ export function App() {
               selectedEventId={selectedEventId}
               onSelectEvent={setSelectedEventId}
               user={user}
+              chaosEnabled={stats?.chaosEnabled ?? true}
               onOpenAuth={() => setAuthOpen(true)}
               onRefresh={handleRefresh}
             />
@@ -434,6 +445,7 @@ export function App() {
             <OrganizerView
               events={events}
               user={user}
+              demoUsersSeeded={stats?.demoUsersSeeded ?? false}
               onOpenAuth={() => setAuthOpen(true)}
               onEventsChanged={handleRefresh}
             />
@@ -441,10 +453,17 @@ export function App() {
         )}
       </main>
 
-      <Footer onNavigate={(v) => navigate(v, v === 'booking' ? selectedEventId : undefined)} />
+      <Footer
+        stats={stats}
+        onNavigate={(v) => navigate(v, v === 'booking' ? selectedEventId : undefined)}
+      />
 
       {authOpen && (
-        <AuthModal onClose={() => setAuthOpen(false)} onAuthenticated={setUser} />
+        <AuthModal
+          demoUsersSeeded={stats?.demoUsersSeeded ?? false}
+          onClose={() => setAuthOpen(false)}
+          onAuthenticated={setUser}
+        />
       )}
     </div>
   );

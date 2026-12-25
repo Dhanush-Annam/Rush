@@ -6,15 +6,16 @@ import type { EventSummary, UserView } from '../types';
 interface Props {
   events: EventSummary[];
   user: UserView | null;
+  demoUsersSeeded: boolean;
   onOpenAuth: () => void;
   onEventsChanged: () => void;
 }
 
-export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Props) {
+export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEventsChanged }: Props) {
   const [name, setName] = useState('');
   const [venue, setVenue] = useState('');
   const [category, setCategory] = useState('WORKSHOP');
-  const [organizer, setOrganizer] = useState('Community Arts Studio');
+  const [organizer, setOrganizer] = useState('');
   const [description, setDescription] = useState('');
   const [rows, setRows] = useState(8);
   const [cols, setCols] = useState(10);
@@ -192,8 +193,14 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
           <div className="notice warn" style={{ marginBottom: 18 }}>
             <Lock size={15} strokeWidth={1.6} />
             <span>
-              Publishing requires an authenticated ADMIN token. Sign in with{' '}
-              <span className="mono">organizer@rush.local</span> to unlock these controls.
+              {demoUsersSeeded ? (
+                <>
+                  Publishing requires an authenticated ADMIN token. Sign in with{' '}
+                  <span className="mono">organizer@rush.local</span> to unlock these controls.
+                </>
+              ) : (
+                'Publishing requires an authenticated ADMIN organizer account.'
+              )}
             </span>
           </div>
         )}
@@ -235,7 +242,15 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
             </div>
             <div className="field">
               <label htmlFor="org-host">Organizer</label>
-              <input id="org-host" disabled={!isAdmin || busy} type="text" value={organizer} onChange={(e) => setOrganizer(e.target.value)} />
+              <input
+                id="org-host"
+                required
+                disabled={!isAdmin || busy}
+                type="text"
+                value={organizer}
+                onChange={(e) => setOrganizer(e.target.value)}
+                placeholder="Organization or host name"
+              />
             </div>
             <div className="field full">
               <label htmlFor="org-desc">Description</label>

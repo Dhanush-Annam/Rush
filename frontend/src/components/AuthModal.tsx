@@ -4,11 +4,12 @@ import { ApiError, api, setStoredToken } from '../api';
 import type { UserView } from '../types';
 
 interface Props {
+  demoUsersSeeded: boolean;
   onClose: () => void;
   onAuthenticated: (user: UserView) => void;
 }
 
-export function AuthModal({ onClose, onAuthenticated }: Props) {
+export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -168,7 +169,7 @@ export function AuthModal({ onClose, onAuthenticated }: Props) {
             </button>
           </form>
 
-          {mode === 'login' && (
+          {mode === 'login' && demoUsersSeeded && (
             <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
               <div className="subtle" style={{ marginBottom: 8 }}>
                 Local dev sandbox accounts (disabled in prod profile)

@@ -282,7 +282,9 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
           <div className="stat-cell">
             <span className="stat-label">Runtime</span>
             <span className="stat-value accent">Java {health.javaVersion.split('.')[0]}</span>
-            <span className="stat-sub">Virtual threads on</span>
+            <span className="stat-sub">
+              {health.virtualThreadsEnabled ? 'Virtual threads on' : 'Platform threads'}
+            </span>
           </div>
         </div>
       )}

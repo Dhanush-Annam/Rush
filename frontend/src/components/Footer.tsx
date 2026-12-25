@@ -1,10 +1,11 @@
-import type { AppView } from '../types';
+import type { AppView, PlatformOverview } from '../types';
 
 interface Props {
+  stats: PlatformOverview | null;
   onNavigate: (view: AppView) => void;
 }
 
-export function Footer({ onNavigate }: Props) {
+export function Footer({ stats, onNavigate }: Props) {
   return (
     <footer className="site-footer">
       <div className="container">
@@ -57,7 +58,11 @@ export function Footer({ onNavigate }: Props) {
 
         <div className="footer-bottom">
           <span>Rush Ticketing Engine — zero-oversell reservation architecture</span>
-          <span className="mono">PostgreSQL source of truth · 0 oversold invariant</span>
+          <span className="mono">
+            {stats
+              ? `PostgreSQL source of truth · ${stats.oversoldSeats} oversold · ${stats.ticketsIssued} passes issued`
+              : 'PostgreSQL source of truth'}
+          </span>
         </div>
       </div>
     </footer>

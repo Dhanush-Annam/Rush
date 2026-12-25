@@ -32,6 +32,8 @@ interface Props {
   liveFeed: { id: number; seatId: string; status: string; ts: string }[];
   activeUserId: string;
   user: UserView | null;
+  holdTtlSeconds: number | null;
+  chaosEnabled: boolean;
   onOpenAuth: () => void;
   onRefresh: () => void;
   onBackToCatalog: () => void;
@@ -53,6 +55,8 @@ export function VenueBookingView({
   liveFeed,
   activeUserId,
   user,
+  holdTtlSeconds,
+  chaosEnabled,
   onOpenAuth,
   onRefresh,
   onBackToCatalog,
@@ -539,7 +543,9 @@ export function VenueBookingView({
 
               {!activeHold ? (
                 <p className="muted" style={{ margin: '0 0 14px', lineHeight: 1.6 }}>
-                  Select any available seat on the map to lock it exclusively for 2 minutes while you complete checkout.
+                  {holdTtlSeconds
+                    ? `Select any available seat on the map to lock it exclusively for ${holdTtlSeconds >= 60 && holdTtlSeconds % 60 === 0 ? `${holdTtlSeconds / 60} ${holdTtlSeconds === 60 ? 'minute' : 'minutes'}` : `${holdTtlSeconds} seconds`} while you complete checkout.`
+                    : 'Select any available seat on the map to hold it exclusively while you complete checkout.'}
                 </p>
               ) : (
                 <div className="stack">
@@ -647,7 +653,8 @@ export function VenueBookingView({
                         <button
                           className="btn btn-danger btn-sm"
                           style={{ flex: 1 }}
-                          disabled={busy}
+                          disabled={busy || !chaosEnabled}
+                          title={chaosEnabled ? undefined : 'Fault injection is disabled in this environment'}
                           onClick={() => handlePayment(true, true)}
                         >
                           Crash after commit

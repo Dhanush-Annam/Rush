@@ -225,6 +225,28 @@ export interface AuditLogView {
   createdAt: string;
 }
 
+export interface PlatformOverview {
+  totalEvents: number;
+  liveEvents: number;
+  totalSeats: number;
+  availableSeats: number;
+  confirmedReservations: number;
+  ticketsIssued: number;
+  oversoldSeats: number;
+  idempotencyEntries: number;
+  simulationRuns: number;
+  peakRps: number | null;
+  bestHotSeatP95Ms: number | null;
+  totalDuplicateReplays: number;
+  totalCrashesRecovered: number;
+  holdTtlSeconds: number;
+  virtualThreadsEnabled: boolean;
+  chaosEnabled: boolean;
+  demoUsersSeeded: boolean;
+  enforceAuth: boolean;
+  computedAt: string;
+}
+
 export interface SystemHealthSnapshot {
   postgresVersion: string;
   redisUp: boolean;

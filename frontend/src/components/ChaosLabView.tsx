@@ -19,16 +19,17 @@ interface Props {
   selectedEventId: string;
   onSelectEvent: (id: string) => void;
   user: UserView | null;
+  chaosEnabled: boolean;
   onOpenAuth: () => void;
   onRefresh: () => void;
 }
 
 const SCENARIOS: { id: ScenarioType; title: string; desc: string }[] = [
-  { id: 'STAMPEDE_ALL_SEATS', title: 'Stampede burst', desc: '1,000 VUs compete across all seats' },
-  { id: 'HOT_SEAT_CONTENTION', title: 'Hot seat A1', desc: 'Everyone fights for one exact seat' },
-  { id: 'PAYMENT_FAILURES', title: 'Payment failures', desc: '20% declines release holds cleanly' },
+  { id: 'STAMPEDE_ALL_SEATS', title: 'Stampede burst', desc: 'Virtual users compete across all seats' },
+  { id: 'HOT_SEAT_CONTENTION', title: 'Hot seat A1', desc: 'All virtual users hit the same seat' },
+  { id: 'PAYMENT_FAILURES', title: 'Payment failures', desc: 'Configurable declines release holds cleanly' },
   { id: 'DUPLICATE_WEBHOOKS', title: 'Duplicate webhooks', desc: 'Concurrent identical payment callbacks' },
-  { id: 'CRASH_AFTER_COMMIT', title: 'Post-commit crash', desc: 'HTTP 500 after DB commit + replay' },
+  { id: 'CRASH_AFTER_COMMIT', title: 'Post-commit crash', desc: 'HTTP 500 after DB commit + idempotent replay' },
 ];
 
 const STRATEGY_SHORT: Record<HoldStrategy, string> = {
@@ -37,7 +38,7 @@ const STRATEGY_SHORT: Record<HoldStrategy, string> = {
   REDIS_GATE_POSTGRES: 'Redis+PG',
 };
 
-export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, onOpenAuth, onRefresh }: Props) {
+export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, chaosEnabled, onOpenAuth, onRefresh }: Props) {
   const [scenario, setScenario] = useState<ScenarioType>('STAMPEDE_ALL_SEATS');
   const [strategy, setStrategy] = useState<HoldStrategy>('REDIS_GATE_POSTGRES');
   const [virtualUsers, setVirtualUsers] = useState(500);
@@ -175,16 +176,22 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, onO
             <Download size={14} strokeWidth={1.6} />
             Export JSON
           </button>
-          <button className="btn btn-danger" onClick={() => setConfirmResetOpen(true)} disabled={running || !selectedEventId}>
+          <button className="btn btn-danger" onClick={() => setConfirmResetOpen(true)} disabled={running || !selectedEventId || !chaosEnabled}>
             <RotateCcw size={14} strokeWidth={1.6} />
             Reset event
           </button>
-          <button className="btn btn-primary" onClick={handleRun} disabled={running || !selectedEventId}>
+          <button className="btn btn-primary" onClick={handleRun} disabled={running || !selectedEventId || !chaosEnabled}>
             <Play size={14} strokeWidth={1.8} />
             {running ? 'Running burst...' : 'Run scenario'}
           </button>
         </div>
       </div>
+
+      {!chaosEnabled && (
+        <div className="notice warn" role="status">
+          Chaos simulations and event resets are disabled by server configuration (<span className="mono">rush.chaos.enabled=false</span>). Persisted run history remains readable below.
+        </div>
+      )}
 
       <div className="panel" style={{ marginBottom: 16 }}>
         <div className="scenario-grid">

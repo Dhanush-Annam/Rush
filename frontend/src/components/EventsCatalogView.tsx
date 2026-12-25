@@ -10,11 +10,12 @@ import {
   Users,
 } from 'lucide-react';
 import { formatDateShort, formatMoney } from '../api';
-import type { EventSummary } from '../types';
+import type { EventSummary, PlatformOverview } from '../types';
 import { EventArtwork } from './EventArtwork';
 
 interface Props {
   events: EventSummary[];
+  stats: PlatformOverview | null;
   loading: boolean;
   onOpenEvent: (eventId: string) => void;
   onOpenChaos: (eventId: string) => void;
@@ -42,6 +43,7 @@ function statusLabel(status: string): string {
 
 export function EventsCatalogView({
   events,
+  stats,
   loading,
   onOpenEvent,
   onOpenChaos,
@@ -146,10 +148,15 @@ export function EventsCatalogView({
             <aside className="hero-stat-strip" aria-label="Live availability">
               <div className="row" style={{ justifyContent: 'space-between' }}>
                 <span className="subtle">Live inventory</span>
-                <span className="pill ok" style={{ height: 20, fontSize: 10 }}>
-                  <ShieldCheck size={11} strokeWidth={1.7} />
-                  0 oversells
-                </span>
+                {stats !== null && (
+                  <span
+                    className={`pill ${stats.oversoldSeats === 0 ? 'ok' : 'bad'}`}
+                    style={{ height: 20, fontSize: 10 }}
+                  >
+                    <ShieldCheck size={11} strokeWidth={1.7} />
+                    {stats.oversoldSeats} oversold
+                  </span>
+                )}
               </div>
               <div className="stat-value ok mono" style={{ fontSize: 32 }}>
                 {featured.availableSeats}
@@ -389,47 +396,67 @@ export function EventsCatalogView({
         )}
       </section>
 
-      {/* Real Measured Architecture Proof Band */}
-      <section className="proof-section" aria-label="Engine benchmarks">
-        <div className="container proof-grid">
-          <div>
-            <span className="pill accent">
-              <ShieldCheck size={12} strokeWidth={1.7} />
-              Measured under contention
-            </span>
-            <h2 className="proof-title">Built to stay exact when thousands click at once.</h2>
-            <p className="page-desc" style={{ marginBottom: 22 }}>
-              PostgreSQL remains the authoritative source of truth with fencing tokens and partial unique indexes. Redis absorbs bursts before they saturate HikariCP, and a lease-based transactional outbox guarantees exact-once ticket delivery.
-            </p>
-            <button
-              className="btn btn-primary"
-              onClick={() => featured && onOpenChaos(featured.id)}
-            >
-              Inspect in Chaos Lab
-              <ArrowRight size={15} strokeWidth={1.8} />
-            </button>
-          </div>
+      {/* Live PostgreSQL Telemetry Proof Band (zero hardcoded metrics) */}
+      {stats && (
+        <section className="proof-section" aria-label="Live database telemetry">
+          <div className="container proof-grid">
+            <div>
+              <span className="pill accent">
+                <ShieldCheck size={12} strokeWidth={1.7} />
+                Live from PostgreSQL
+              </span>
+              <h2 className="proof-title">Built to stay exact when thousands click at once.</h2>
+              <p className="page-desc" style={{ marginBottom: 22 }}>
+                Every metric on the right is queried directly from PostgreSQL across {stats.totalEvents} events and {stats.simulationRuns} persisted simulation {stats.simulationRuns === 1 ? 'run' : 'runs'}. No cached claims, no static placeholders.
+              </p>
+              <button
+                className="btn btn-primary"
+                onClick={() => featured && onOpenChaos(featured.id)}
+              >
+                Inspect in Chaos Lab
+                <ArrowRight size={15} strokeWidth={1.8} />
+              </button>
+            </div>
 
-          <div className="proof-stats">
-            <div className="proof-stat">
-              <div className="proof-num">0</div>
-              <div className="proof-lbl">Oversold seats across 1,000-VU stampedes</div>
-            </div>
-            <div className="proof-stat">
-              <div className="proof-num">7,696</div>
-              <div className="proof-lbl">Requests/sec with Redis gate + PostgreSQL</div>
-            </div>
-            <div className="proof-stat">
-              <div className="proof-num">10.1 ms</div>
-              <div className="proof-lbl">P95 latency on 300-VU hot-seat contention</div>
-            </div>
-            <div className="proof-stat">
-              <div className="proof-num">100%</div>
-              <div className="proof-lbl">Idempotent replay &amp; crash recovery verified</div>
+            <div className="proof-stats">
+              <div className="proof-stat">
+                <div className="proof-num" style={{ color: stats.oversoldSeats === 0 ? 'var(--ok)' : 'var(--bad)' }}>
+                  {stats.oversoldSeats}
+                </div>
+                <div className="proof-lbl">
+                  Duplicate confirmed seats across {stats.confirmedReservations} bookings
+                </div>
+              </div>
+              <div className="proof-stat">
+                <div className="proof-num">
+                  {stats.peakRps !== null ? Math.round(stats.peakRps).toLocaleString() : '—'}
+                </div>
+                <div className="proof-lbl">
+                  {stats.peakRps !== null
+                    ? `Peak measured RPS (${stats.simulationRuns} saved ${stats.simulationRuns === 1 ? 'run' : 'runs'})`
+                    : 'Peak RPS (run a scenario in Chaos Lab)'}
+                </div>
+              </div>
+              <div className="proof-stat">
+                <div className="proof-num">
+                  {stats.bestHotSeatP95Ms !== null ? `${stats.bestHotSeatP95Ms.toFixed(1)} ms` : '—'}
+                </div>
+                <div className="proof-lbl">
+                  {stats.bestHotSeatP95Ms !== null
+                    ? 'Best hot-seat P95 latency measured'
+                    : 'Hot-seat P95 (not yet measured in this DB)'}
+                </div>
+              </div>
+              <div className="proof-stat">
+                <div className="proof-num">{stats.ticketsIssued}</div>
+                <div className="proof-lbl">
+                  Tickets issued · {stats.totalDuplicateReplays} replays · {stats.totalCrashesRecovered} crashes recovered
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
     </div>
   );
 }

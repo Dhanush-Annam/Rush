@@ -10,6 +10,7 @@ import type {
   OutboxEventView,
   PaymentLedgerView,
   PaymentWebhookResponse,
+  PlatformOverview,
   QueueStatusResponse,
   ReservationLedgerView,
   ScenarioType,
@@ -166,7 +167,8 @@ export const api = {
     }),
   me: () => request<UserView>('/api/auth/me'),
 
-  // Events
+  // Events & Live Platform Stats
+  getPlatformOverview: () => request<PlatformOverview>('/api/stats/overview'),
   listEvents: () => request<EventSummary[]>('/api/events'),
   createEvent: (payload: CreateEventRequest) =>
     request<EventSummary>('/api/events', {
