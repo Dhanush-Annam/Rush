@@ -71,10 +71,37 @@ public class OutboxRepository {
     }
 
     /**
-     * Claims the next single pending outbox event so each event commits and retries independently.
+     * Atomically claims the next due pending outbox event with a 30-second lease
+     * ({@code next_attempt_at}) so dispatch runs outside row locks and poison-pill
+     * failures never abort other records or require nested savepoints.
      */
-    public java.util.Optional<OutboxRecord> lockNextPending() {
-        return lockPendingBatch(1).stream().findFirst();
+    public java.util.Optional<OutboxRecord> claimNextWithLease(int leaseSeconds) {
+        String sql = """
+                WITH picked AS (
+                    SELECT id
+                    FROM outbox_events
+                    WHERE status = 'PENDING'
+                      AND next_attempt_at <= now()
+                    ORDER BY id ASC
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE outbox_events o
+                SET next_attempt_at = now() + make_interval(secs => :leaseSeconds)
+                FROM picked
+                WHERE o.id = picked.id
+                RETURNING o.id, o.event_type, o.aggregate_type, o.aggregate_id,
+                          o.payload::text AS payload, o.attempts, o.max_attempts
+                """;
+        return jdbc.query(sql, new MapSqlParameterSource("leaseSeconds", leaseSeconds), (rs, i) -> new OutboxRecord(
+                rs.getLong("id"),
+                rs.getString("event_type"),
+                rs.getString("aggregate_type"),
+                rs.getObject("aggregate_id", UUID.class),
+                rs.getString("payload"),
+                rs.getInt("attempts"),
+                rs.getInt("max_attempts")
+        )).stream().findFirst();
     }
 
     public void markPublished(long id) {

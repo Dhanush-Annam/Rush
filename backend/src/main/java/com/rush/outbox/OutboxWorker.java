@@ -68,40 +68,29 @@ public class OutboxWorker {
 
     /**
      * Callable directly by integration tests and chaos scenarios to deterministically drain outbox.
-     * Processes each record in its own short transaction with a JDBC savepoint around dispatch so
-     * one poison-pill event or SQL error never aborts or rolls back other events in the batch.
+     * Uses lease-claim -> independent dispatch tx -> ack/retry tx so row locks are never held
+     * across dispatch work and a single poison-pill event never aborts the batch on any tx manager.
      */
     public int processBatch() {
         int maxPerRun = Math.max(1, properties.outbox().batchSize());
         int processed = 0;
         for (int i = 0; i < maxPerRun; i++) {
-            Integer outcome = txTemplate.execute(status -> {
-                var maybeRecord = outboxRepository.lockNextPending();
-                if (maybeRecord.isEmpty()) {
-                    return -1; // queue empty
-                }
-                OutboxRecord record = maybeRecord.get();
-                Object savepoint = status.createSavepoint();
-                try {
-                    dispatch(record);
-                    status.releaseSavepoint(savepoint);
-                    outboxRepository.markPublished(record.id());
-                    publishedCounter.increment();
-                    return 1;
-                } catch (Exception ex) {
-                    status.rollbackToSavepoint(savepoint);
-                    log.warn("Outbox dispatch failed for id={} type={} attempt={}: {}",
-                            record.id(), record.eventType(), record.attempts() + 1, ex.getMessage());
-                    outboxRepository.markRetryOrFailed(record.id(), record.attempts(), record.maxAttempts(), ex.getMessage());
-                    failedCounter.increment();
-                    return 0;
-                }
-            });
-            if (outcome == null || outcome < 0) {
+            OutboxRecord record = txTemplate.execute(status ->
+                    outboxRepository.claimNextWithLease(30).orElse(null));
+            if (record == null) {
                 break;
             }
-            if (outcome > 0) {
+            try {
+                txTemplate.executeWithoutResult(status -> dispatch(record));
+                txTemplate.executeWithoutResult(status -> outboxRepository.markPublished(record.id()));
+                publishedCounter.increment();
                 processed++;
+            } catch (Exception ex) {
+                log.warn("Outbox dispatch failed for id={} type={} attempt={}: {}",
+                        record.id(), record.eventType(), record.attempts() + 1, ex.getMessage());
+                txTemplate.executeWithoutResult(status ->
+                        outboxRepository.markRetryOrFailed(record.id(), record.attempts(), record.maxAttempts(), ex.getMessage()));
+                failedCounter.increment();
             }
         }
         return processed;
