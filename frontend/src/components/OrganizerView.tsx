@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Lock, Plus } from 'lucide-react';
 import { ApiError, api, formatMoney } from '../api';
 import type { EventSummary, UserView } from '../types';
@@ -26,6 +26,21 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
   const [notice, setNotice] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
 
   const isAdmin = user?.role === 'ADMIN';
+
+  // Live preview matching backend EventRepository tier cutoffs exactly.
+  const previewRows = useMemo(() => {
+    const safeRows = Math.min(20, Math.max(1, rows || 1));
+    const safeCols = Math.min(24, Math.max(1, cols || 1));
+    const vipCutoff = Math.max(1, Math.floor(safeRows / 4));
+    const goldCutoff = Math.max(vipCutoff + 1, Math.floor((safeRows * 2) / 3));
+    return Array.from({ length: safeRows }, (_, i) => {
+      const r = i + 1;
+      const tier = r <= vipCutoff ? 'vip' : r <= goldCutoff ? 'gold' : 'silver';
+      return { r, tier, cols: safeCols };
+    });
+  }, [rows, cols]);
+
+  const totalSeats = Math.max(1, Math.min(20, rows || 1)) * Math.max(1, Math.min(24, cols || 1));
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -72,12 +87,12 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
   }
 
   return (
-    <div className="stack" style={{ gap: 20 }}>
+    <div className="stack" style={{ gap: 24 }}>
       <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="page-title">Organizer studio</h1>
           <p className="page-desc">
-            Create events with custom seat grids and pricing tiers, protected by role-based access control
+            Manage event lifecycles and publish tiered seating maps atomically into PostgreSQL
           </p>
         </div>
         {!isAdmin && (
@@ -107,7 +122,7 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
                 <th>Status</th>
                 <th className="num">Available / Total</th>
                 <th className="num">Price band</th>
-                <th>Lifecycle control</th>
+                <th>Lifecycle</th>
               </tr>
             </thead>
             <tbody>
@@ -149,7 +164,7 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
                       disabled={!isAdmin || busy}
                       value={ev.status === 'SOLD_OUT' ? 'LIVE' : ev.status}
                       onChange={(e) => handleStatus(ev.id, e.target.value)}
-                      style={{ height: 30, fontSize: 12, minWidth: 132 }}
+                      style={{ height: 30, fontSize: 12, minWidth: 128 }}
                     >
                       <option value="DRAFT">DRAFT</option>
                       <option value="SCHEDULED">SCHEDULED</option>
@@ -168,13 +183,13 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
         <div className="panel-head">
           <div>
             <h2>Create new event</h2>
-            <div className="subtle">Generates VIP, Gold, and Silver seating rows atomically in PostgreSQL</div>
+            <div className="subtle">Generates VIP, Gold, and Silver rows atomically inside one database transaction</div>
           </div>
-          <span className="pill mono">{rows * cols} seats</span>
+          <span className="pill mono">{totalSeats} seats</span>
         </div>
 
         {!isAdmin && (
-          <div className="notice warn" style={{ marginBottom: 16 }}>
+          <div className="notice warn" style={{ marginBottom: 18 }}>
             <Lock size={15} strokeWidth={1.6} />
             <span>
               Publishing requires an authenticated ADMIN token. Sign in with{' '}
@@ -183,83 +198,120 @@ export function OrganizerView({ events, user, onOpenAuth, onEventsChanged }: Pro
           </div>
         )}
 
-        <form className="form-grid" onSubmit={handleCreate}>
-          <div className="field">
-            <label>Event name</label>
-            <input
-              required
-              disabled={!isAdmin || busy}
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Annual CTF Finals 2027"
-            />
-          </div>
-          <div className="field">
-            <label>Venue</label>
-            <input
-              required
-              disabled={!isAdmin || busy}
-              type="text"
-              value={venue}
-              onChange={(e) => setVenue(e.target.value)}
-              placeholder="Northside Arts Studio"
-            />
-          </div>
-          <div className="field">
-            <label>Category</label>
-            <select disabled={!isAdmin || busy} value={category} onChange={(e) => setCategory(e.target.value)}>
-              <option value="CONCERT">Concert</option>
-              <option value="FESTIVAL">Festival</option>
-              <option value="SPORTS">Sports</option>
-              <option value="WORKSHOP">Workshop</option>
-            </select>
-          </div>
-          <div className="field">
-            <label>Organizer</label>
-            <input disabled={!isAdmin || busy} type="text" value={organizer} onChange={(e) => setOrganizer(e.target.value)} />
-          </div>
-          <div className="field full">
-            <label>Description</label>
-            <textarea
-              disabled={!isAdmin || busy}
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Short event summary visible on catalog cards"
-            />
-          </div>
-          <div className="field">
-            <label>Rows (1–20)</label>
-            <input disabled={!isAdmin || busy} type="number" min={1} max={20} className="mono" value={rows} onChange={(e) => setRows(Number(e.target.value))} />
-          </div>
-          <div className="field">
-            <label>Columns (1–24)</label>
-            <input disabled={!isAdmin || busy} type="number" min={1} max={24} className="mono" value={cols} onChange={(e) => setCols(Number(e.target.value))} />
-          </div>
-          <div className="field">
-            <label>VIP price (INR)</label>
-            <input disabled={!isAdmin || busy} type="number" min={0} className="mono" value={vipPrice} onChange={(e) => setVipPrice(Number(e.target.value))} />
-          </div>
-          <div className="field">
-            <label>Gold price (INR)</label>
-            <input disabled={!isAdmin || busy} type="number" min={0} className="mono" value={goldPrice} onChange={(e) => setGoldPrice(Number(e.target.value))} />
-          </div>
-          <div className="field">
-            <label>Silver price (INR)</label>
-            <input disabled={!isAdmin || busy} type="number" min={0} className="mono" value={silverPrice} onChange={(e) => setSilverPrice(Number(e.target.value))} />
-          </div>
-          <div className="field">
-            <label>Max seats per user</label>
-            <input disabled={!isAdmin || busy} type="number" min={1} max={10} className="mono" value={maxSeatsPerUser} onChange={(e) => setMaxSeatsPerUser(Number(e.target.value))} />
-          </div>
-          <div className="full" style={{ marginTop: 4 }}>
-            <button className="btn btn-primary" type="submit" disabled={!isAdmin || busy}>
-              <Plus size={15} strokeWidth={1.75} />
-              Publish event
-            </button>
-          </div>
-        </form>
+        <div className="organizer-form-layout">
+          <form className="form-grid" onSubmit={handleCreate}>
+            <div className="field">
+              <label htmlFor="org-name">Event name</label>
+              <input
+                id="org-name"
+                required
+                disabled={!isAdmin || busy}
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Annual CTF Finals 2027"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="org-venue">Venue</label>
+              <input
+                id="org-venue"
+                required
+                disabled={!isAdmin || busy}
+                type="text"
+                value={venue}
+                onChange={(e) => setVenue(e.target.value)}
+                placeholder="Main Auditorium"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="org-cat">Category</label>
+              <select id="org-cat" disabled={!isAdmin || busy} value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="CONCERT">Concert</option>
+                <option value="FESTIVAL">Festival</option>
+                <option value="SPORTS">Sports</option>
+                <option value="WORKSHOP">Workshop</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="org-host">Organizer</label>
+              <input id="org-host" disabled={!isAdmin || busy} type="text" value={organizer} onChange={(e) => setOrganizer(e.target.value)} />
+            </div>
+            <div className="field full">
+              <label htmlFor="org-desc">Description</label>
+              <textarea
+                id="org-desc"
+                disabled={!isAdmin || busy}
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Short summary displayed on the hero and catalog card"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="org-rows">Rows (1–20)</label>
+              <input id="org-rows" disabled={!isAdmin || busy} type="number" min={1} max={20} className="mono" value={rows} onChange={(e) => setRows(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label htmlFor="org-cols">Columns (1–24)</label>
+              <input id="org-cols" disabled={!isAdmin || busy} type="number" min={1} max={24} className="mono" value={cols} onChange={(e) => setCols(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label htmlFor="org-vip">VIP price (INR)</label>
+              <input id="org-vip" disabled={!isAdmin || busy} type="number" min={0} className="mono" value={vipPrice} onChange={(e) => setVipPrice(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label htmlFor="org-gold">Gold price (INR)</label>
+              <input id="org-gold" disabled={!isAdmin || busy} type="number" min={0} className="mono" value={goldPrice} onChange={(e) => setGoldPrice(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label htmlFor="org-silver">Silver price (INR)</label>
+              <input id="org-silver" disabled={!isAdmin || busy} type="number" min={0} className="mono" value={silverPrice} onChange={(e) => setSilverPrice(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label htmlFor="org-cap">Max seats per order</label>
+              <input id="org-cap" disabled={!isAdmin || busy} type="number" min={1} max={10} className="mono" value={maxSeatsPerUser} onChange={(e) => setMaxSeatsPerUser(Number(e.target.value))} />
+            </div>
+            <div className="full" style={{ marginTop: 4 }}>
+              <button className="btn btn-primary" type="submit" disabled={!isAdmin || busy}>
+                <Plus size={15} strokeWidth={1.8} />
+                Publish event
+              </button>
+            </div>
+          </form>
+
+          {/* Live Venue Layout Preview */}
+          <aside className="preview-box" aria-label="Live seating layout preview">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>Seating preview</span>
+              <span className="subtle mono">{rows}×{cols}</span>
+            </div>
+            <div className="mini-stage" />
+            <div className="mini-grid">
+              {previewRows.map((row) => (
+                <div className="mini-row" key={row.r}>
+                  {Array.from({ length: row.cols }, (_, c) => (
+                    <span className={`mini-dot ${row.tier}`} key={c} />
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div className="stack" style={{ gap: 6, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <div className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
+                <span className="legend-item"><span className="mini-dot vip" /> VIP</span>
+                <span className="mono">{formatMoney(vipPrice * 100)}</span>
+              </div>
+              <div className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
+                <span className="legend-item"><span className="mini-dot gold" /> Gold</span>
+                <span className="mono">{formatMoney(goldPrice * 100)}</span>
+              </div>
+              <div className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
+                <span className="legend-item"><span className="mini-dot silver" /> Silver</span>
+                <span className="mono">{formatMoney(silverPrice * 100)}</span>
+              </div>
+            </div>
+          </aside>
+        </div>
       </div>
     </div>
   );

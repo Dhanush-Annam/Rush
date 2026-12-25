@@ -143,28 +143,18 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, onO
 
   if (!isAdmin) {
     return (
-      <div>
-        <div className="page-header">
-          <div>
-            <h1 className="page-title">Chaos &amp; concurrency lab</h1>
-            <p className="page-desc">
-              Protected engineering suite for bounded concurrency bursts and fault-injection drills
-            </p>
-          </div>
-        </div>
-        <div className="panel" style={{ textAlign: 'center', padding: '48px 24px' }}>
-          <Lock size={28} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 10 }} />
-          <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>
-            Organizer (ADMIN) authentication required
-          </div>
-          <p className="muted" style={{ margin: '0 auto 18px', maxWidth: 440 }}>
-            Simulations and event resets mutate live inventory and are strictly guarded by RBAC and audit logging.
-          </p>
-          <button className="btn btn-primary" onClick={onOpenAuth}>
-            <Lock size={14} strokeWidth={1.6} />
-            Sign in as organizer
-          </button>
-        </div>
+      <div className="gate-card">
+        <Lock size={28} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 14 }} />
+        <h1 className="page-title" style={{ fontSize: 24, marginBottom: 8 }}>
+          Chaos &amp; concurrency lab
+        </h1>
+        <p className="muted" style={{ margin: '0 auto 22px', maxWidth: 420, fontSize: 13.5, lineHeight: 1.6 }}>
+          Bounded virtual-thread stress tests and event resets mutate live inventory and are restricted to authenticated <span className="mono">ADMIN</span> sessions with audit logging.
+        </p>
+        <button className="btn btn-primary" onClick={onOpenAuth}>
+          <Lock size={14} strokeWidth={1.7} />
+          Sign in as organizer
+        </button>
       </div>
     );
   }
@@ -289,40 +279,40 @@ export function ChaosLabView({ events, selectedEventId, onSelectEvent, user, onO
               {latest.oversoldSeats === 0 ? 'Invariant held · 0 oversold' : `${latest.oversoldSeats} oversold`}
             </span>
           </div>
-          <div className="kpi-grid">
-            <div className="kpi">
-              <div className="kpi-label">Oversold invariant</div>
-              <div className={`kpi-value ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
+          <div className="stat-ribbon">
+            <div className="stat-cell">
+              <span className="stat-label">Oversold</span>
+              <span className={`stat-value ${latest.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
                 {latest.oversoldSeats}
-              </div>
-              <div className="kpi-sub">
-                {latest.oversoldSeats === 0 ? 'Verified 0 duplicates' : 'Invariant violated'}
-              </div>
+              </span>
+              <span className="stat-sub">
+                {latest.oversoldSeats === 0 ? '0 duplicates verified' : 'Invariant violated'}
+              </span>
             </div>
-            <div className="kpi">
-              <div className="kpi-label">Throughput</div>
-              <div className="kpi-value accent">{Math.round(latest.requestsPerSecond).toLocaleString()}</div>
-              <div className="kpi-sub">requests / sec</div>
+            <div className="stat-cell">
+              <span className="stat-label">Throughput</span>
+              <span className="stat-value accent">{Math.round(latest.requestsPerSecond).toLocaleString()}</span>
+              <span className="stat-sub">requests / sec</span>
             </div>
-            <div className="kpi">
-              <div className="kpi-label">P95 latency</div>
-              <div className="kpi-value">{latest.p95LatencyMs.toFixed(1)}<span className="subtle"> ms</span></div>
-              <div className="kpi-sub mono">P99 {latest.p99LatencyMs.toFixed(1)} ms</div>
+            <div className="stat-cell">
+              <span className="stat-label">P95 latency</span>
+              <span className="stat-value">{latest.p95LatencyMs.toFixed(1)}<span className="subtle"> ms</span></span>
+              <span className="stat-sub mono">P99 {latest.p99LatencyMs.toFixed(1)} ms</span>
             </div>
-            <div className="kpi">
-              <div className="kpi-label">Successful holds</div>
-              <div className="kpi-value ok">{latest.successfulHolds}</div>
-              <div className="kpi-sub">{latest.rejectedHolds} rejected</div>
+            <div className="stat-cell">
+              <span className="stat-label">Successful holds</span>
+              <span className="stat-value ok">{latest.successfulHolds}</span>
+              <span className="stat-sub">{latest.rejectedHolds} rejected</span>
             </div>
-            <div className="kpi">
-              <div className="kpi-label">Idempotent replays</div>
-              <div className="kpi-value">{latest.duplicateReplays}</div>
-              <div className="kpi-sub">{latest.simulatedCrashesRecovered} crashes recovered</div>
+            <div className="stat-cell">
+              <span className="stat-label">Idempotent replays</span>
+              <span className="stat-value">{latest.duplicateReplays}</span>
+              <span className="stat-sub">{latest.simulatedCrashesRecovered} crashes recovered</span>
             </div>
-            <div className="kpi">
-              <div className="kpi-label">Tickets issued</div>
-              <div className="kpi-value accent">{latest.ticketsIssued}</div>
-              <div className="kpi-sub">{latest.confirmedBookings} confirmed</div>
+            <div className="stat-cell">
+              <span className="stat-label">Tickets issued</span>
+              <span className="stat-value accent">{latest.ticketsIssued}</span>
+              <span className="stat-sub">{latest.confirmedBookings} confirmed</span>
             </div>
           </div>
         </>

@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
-  Armchair,
-  Calendar,
+  ArrowLeft,
   LogOut,
   PlusSquare,
   RefreshCw,
-  Ticket,
+  Terminal,
   Zap,
 } from 'lucide-react';
 import { ApiError, api, getStoredToken, setStoredToken } from './api';
 import { AuthModal } from './components/AuthModal';
 import { ChaosLabView } from './components/ChaosLabView';
 import { EventsCatalogView } from './components/EventsCatalogView';
+import { Footer } from './components/Footer';
 import { OpsLedgerView } from './components/OpsLedgerView';
 import { OrganizerView } from './components/OrganizerView';
 import { TicketsView } from './components/TicketsView';
@@ -25,6 +25,8 @@ import type {
   SeatView,
   UserView,
 } from './types';
+
+const CONSOLE_VIEWS = new Set<AppView>(['chaos', 'ops', 'organizer']);
 
 export function App() {
   const initialRoute = parseRoute(window.location.pathname);
@@ -42,6 +44,7 @@ export function App() {
 
   const metricsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeUserId = user?.email ?? 'guest-demo';
+  const isConsoleMode = CONSOLE_VIEWS.has(view);
 
   const navigate = useCallback((nextView: AppView, eventId?: string, replace = false) => {
     setView(nextView);
@@ -52,6 +55,9 @@ export function App() {
       } else {
         window.history.pushState({}, '', targetPath);
       }
+    }
+    if (!replace) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, [selectedEventId]);
 
@@ -109,7 +115,6 @@ export function App() {
     loadEvents();
   }, [loadEvents]);
 
-  // Throttle metrics HTTP refreshes triggered by SSE bursts so high-concurrency waves never self-DDoS the backend.
   const scheduleMetricsRefresh = useCallback((eventId: string) => {
     if (metricsTimerRef.current) return;
     metricsTimerRef.current = setTimeout(() => {
@@ -206,118 +211,158 @@ export function App() {
     : 'G';
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 1 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 1 0 0-4V8Z"
-                fill="currentColor"
-              />
-              <line x1="15" y1="6.5" x2="15" y2="17.5" stroke="#101217" strokeWidth="1.6" strokeDasharray="2 2" />
-            </svg>
-          </div>
-          <div>
-            <div className="brand-name">Rush</div>
-            <div className="brand-sub">Live box office</div>
-          </div>
-        </div>
+    <div className="site-shell">
+      <header className="topbar">
+        <div className="container topbar-inner">
+          <div className="topbar-left">
+            <button
+              className="brand-btn"
+              onClick={() => navigate('events')}
+              aria-label="Rush home"
+            >
+              <span className="brand-mark" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 1 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 1 0 0-4V8Z"
+                    fill="currentColor"
+                  />
+                  <line x1="15" y1="6.5" x2="15" y2="17.5" stroke="#120d05" strokeWidth="1.8" strokeDasharray="2 2" />
+                </svg>
+              </span>
+              <span className="brand-name">Rush</span>
+              {isConsoleMode && <span className="brand-mode-tag">Console</span>}
+            </button>
 
-        <nav className="nav-section" aria-label="Box office navigation">
-          <div className="nav-label">Box office</div>
-          <button
-            className={`nav-item ${view === 'events' ? 'active' : ''}`}
-            onClick={() => navigate('events')}
-            aria-current={view === 'events' ? 'page' : undefined}
-          >
-            <Calendar size={16} strokeWidth={1.5} />
-            Events
-            <span className="nav-badge">{events.length}</span>
-          </button>
-          <button
-            className={`nav-item ${view === 'booking' ? 'active' : ''}`}
-            onClick={() => navigate('booking', selectedEventId)}
-            aria-current={view === 'booking' ? 'page' : undefined}
-          >
-            <Armchair size={16} strokeWidth={1.5} />
-            Book seats
-          </button>
-          <button
-            className={`nav-item ${view === 'tickets' ? 'active' : ''}`}
-            onClick={() => navigate('tickets')}
-            aria-current={view === 'tickets' ? 'page' : undefined}
-          >
-            <Ticket size={16} strokeWidth={1.5} />
-            My tickets
-          </button>
-        </nav>
-
-        <nav className="nav-section" aria-label="Engineering navigation">
-          <div className="nav-label">Engineering</div>
-          <button
-            className={`nav-item ${view === 'chaos' ? 'active' : ''}`}
-            onClick={() => navigate('chaos')}
-            aria-current={view === 'chaos' ? 'page' : undefined}
-          >
-            <Zap size={16} strokeWidth={1.5} />
-            Chaos lab
-          </button>
-          <button
-            className={`nav-item ${view === 'ops' ? 'active' : ''}`}
-            onClick={() => navigate('ops')}
-            aria-current={view === 'ops' ? 'page' : undefined}
-          >
-            <Activity size={16} strokeWidth={1.5} />
-            Ops &amp; ledger
-          </button>
-          <button
-            className={`nav-item ${view === 'organizer' ? 'active' : ''}`}
-            onClick={() => navigate('organizer')}
-            aria-current={view === 'organizer' ? 'page' : undefined}
-          >
-            <PlusSquare size={16} strokeWidth={1.5} />
-            Organizer
-          </button>
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="sse-row">
-            <span className={`dot ${sseConnected ? 'ok' : 'warn'}`} />
-            SSE {sseConnected ? 'live' : 'reconnecting'}
+            <nav className="topnav-links" aria-label="Primary navigation">
+              <button
+                className={`topnav-link ${view === 'events' ? 'active' : ''}`}
+                onClick={() => navigate('events')}
+                aria-current={view === 'events' ? 'page' : undefined}
+              >
+                Events
+              </button>
+              <button
+                className={`topnav-link ${view === 'booking' ? 'active' : ''}`}
+                onClick={() => navigate('booking', selectedEventId)}
+                aria-current={view === 'booking' ? 'page' : undefined}
+              >
+                Book seats
+              </button>
+              <button
+                className={`topnav-link ${view === 'tickets' ? 'active' : ''}`}
+                onClick={() => navigate('tickets')}
+                aria-current={view === 'tickets' ? 'page' : undefined}
+              >
+                My tickets
+              </button>
+            </nav>
           </div>
 
-          <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-            <button className="user-pill" onClick={() => setAuthOpen(true)}>
+          <div className="topbar-right">
+            <span className="live-indicator" title="Real-time Server-Sent Events stream">
+              <span className={`dot ${sseConnected ? 'ok' : 'warn'}`} />
+              {sseConnected ? 'Live' : 'Syncing'}
+            </span>
+
+            {isConsoleMode ? (
+              <button className="console-switch" onClick={() => navigate('events')}>
+                <ArrowLeft size={14} strokeWidth={1.6} />
+                <span className="console-switch-label">Box office</span>
+              </button>
+            ) : (
+              <button className="console-switch" onClick={() => navigate('chaos')}>
+                <Terminal size={14} strokeWidth={1.6} />
+                <span className="console-switch-label">Console</span>
+              </button>
+            )}
+
+            <button className="account-btn" onClick={() => setAuthOpen(true)}>
               <span className="avatar">{initials}</span>
-              <span className="user-meta">
-                <div className="user-name">{user ? user.displayName : 'Sign in'}</div>
-                <div className="user-role">{user ? user.role : 'Guest session'}</div>
+              <span className="console-switch-label">
+                {user ? user.displayName.split(' ')[0] : 'Sign in'}
               </span>
             </button>
+
             {user && (
               <button
-                className="btn btn-sm"
-                style={{ height: 46, padding: '0 9px' }}
+                className="btn btn-sm btn-ghost"
                 onClick={signOut}
                 title="Sign out"
                 aria-label="Sign out"
               >
-                <LogOut size={14} strokeWidth={1.6} />
+                <LogOut size={15} strokeWidth={1.6} />
               </button>
             )}
           </div>
         </div>
-      </aside>
+      </header>
 
-      <main className="main">
+      {/* Mobile navigation strip */}
+      <nav className="mobile-nav-strip" aria-label="Mobile navigation">
+        <button className={`topnav-link ${view === 'events' ? 'active' : ''}`} onClick={() => navigate('events')}>
+          Events
+        </button>
+        <button className={`topnav-link ${view === 'booking' ? 'active' : ''}`} onClick={() => navigate('booking', selectedEventId)}>
+          Book seats
+        </button>
+        <button className={`topnav-link ${view === 'tickets' ? 'active' : ''}`} onClick={() => navigate('tickets')}>
+          My tickets
+        </button>
+        <button className={`topnav-link ${view === 'chaos' ? 'active' : ''}`} onClick={() => navigate('chaos')}>
+          Chaos lab
+        </button>
+        <button className={`topnav-link ${view === 'ops' ? 'active' : ''}`} onClick={() => navigate('ops')}>
+          Ops
+        </button>
+        <button className={`topnav-link ${view === 'organizer' ? 'active' : ''}`} onClick={() => navigate('organizer')}>
+          Organizer
+        </button>
+      </nav>
+
+      {/* Engineering Console sub-navigation band */}
+      {isConsoleMode && (
+        <div className="console-banner">
+          <div className="container console-banner-inner">
+            <nav className="console-tabs" aria-label="Engineering console tabs">
+              <button
+                className={`console-tab ${view === 'chaos' ? 'active' : ''}`}
+                onClick={() => navigate('chaos')}
+              >
+                <Zap size={14} strokeWidth={1.6} />
+                Chaos &amp; concurrency lab
+              </button>
+              <button
+                className={`console-tab ${view === 'ops' ? 'active' : ''}`}
+                onClick={() => navigate('ops')}
+              >
+                <Activity size={14} strokeWidth={1.6} />
+                Ops &amp; ledger
+              </button>
+              <button
+                className={`console-tab ${view === 'organizer' ? 'active' : ''}`}
+                onClick={() => navigate('organizer')}
+              >
+                <PlusSquare size={14} strokeWidth={1.6} />
+                Organizer studio
+              </button>
+            </nav>
+            <span className="subtle mono">
+              {user?.role === 'ADMIN' ? 'ADMIN session active' : 'Read-only until ADMIN sign-in'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <main className="site-main">
         {eventsError && (
-          <div className="notice bad" style={{ justifyContent: 'space-between' }} role="alert">
-            <span>{eventsError}</span>
-            <button className="btn btn-sm" onClick={handleRefresh}>
-              <RefreshCw size={12} strokeWidth={1.6} />
-              Retry
-            </button>
+          <div className="container" style={{ paddingTop: 20 }}>
+            <div className="notice bad" style={{ justifyContent: 'space-between', marginBottom: 0 }} role="alert">
+              <span>{eventsError}</span>
+              <button className="btn btn-sm" onClick={handleRefresh}>
+                <RefreshCw size={12} strokeWidth={1.6} />
+                Retry
+              </button>
+            </div>
           </div>
         )}
 
@@ -327,8 +372,10 @@ export function App() {
             loading={eventsLoading}
             onOpenEvent={openEventBooking}
             onOpenChaos={openEventChaos}
+            onOpenOrganizer={() => navigate('organizer')}
           />
         )}
+
         {view === 'booking' && (
           <VenueBookingView
             events={events}
@@ -349,38 +396,52 @@ export function App() {
             onOpenTickets={() => navigate('tickets')}
           />
         )}
+
         {view === 'tickets' && (
-          <TicketsView
-            activeUserId={activeUserId}
-            onOpenAuth={() => setAuthOpen(true)}
-            onGoToEvents={() => navigate('events')}
-          />
+          <div className="container site-main-padded">
+            <TicketsView
+              activeUserId={activeUserId}
+              onOpenAuth={() => setAuthOpen(true)}
+              onGoToEvents={() => navigate('events')}
+            />
+          </div>
         )}
+
         {view === 'chaos' && (
-          <ChaosLabView
-            events={events}
-            selectedEventId={selectedEventId}
-            onSelectEvent={setSelectedEventId}
-            user={user}
-            onOpenAuth={() => setAuthOpen(true)}
-            onRefresh={handleRefresh}
-          />
+          <div className="container site-main-padded">
+            <ChaosLabView
+              events={events}
+              selectedEventId={selectedEventId}
+              onSelectEvent={setSelectedEventId}
+              user={user}
+              onOpenAuth={() => setAuthOpen(true)}
+              onRefresh={handleRefresh}
+            />
+          </div>
         )}
+
         {view === 'ops' && (
-          <OpsLedgerView
-            user={user}
-            onOpenAuth={() => setAuthOpen(true)}
-          />
+          <div className="container site-main-padded">
+            <OpsLedgerView
+              user={user}
+              onOpenAuth={() => setAuthOpen(true)}
+            />
+          </div>
         )}
+
         {view === 'organizer' && (
-          <OrganizerView
-            events={events}
-            user={user}
-            onOpenAuth={() => setAuthOpen(true)}
-            onEventsChanged={handleRefresh}
-          />
+          <div className="container site-main-padded">
+            <OrganizerView
+              events={events}
+              user={user}
+              onOpenAuth={() => setAuthOpen(true)}
+              onEventsChanged={handleRefresh}
+            />
+          </div>
         )}
       </main>
+
+      <Footer onNavigate={(v) => navigate(v, v === 'booking' ? selectedEventId : undefined)} />
 
       {authOpen && (
         <AuthModal onClose={() => setAuthOpen(false)} onAuthenticated={setUser} />

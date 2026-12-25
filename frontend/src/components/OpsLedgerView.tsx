@@ -192,28 +192,18 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
 
   if (!isAdmin) {
     return (
-      <div>
-        <div className="page-header">
-          <div>
-            <h1 className="page-title">Ops &amp; ledger inspector</h1>
-            <p className="page-desc">
-              Protected operational console for outbox events, payment states, idempotency keys, and audit logs
-            </p>
-          </div>
-        </div>
-        <div className="panel" style={{ textAlign: 'center', padding: '48px 24px' }}>
-          <Lock size={28} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 10 }} />
-          <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>
-            Organizer (ADMIN) authentication required
-          </div>
-          <p className="muted" style={{ margin: '0 auto 18px', maxWidth: 440 }}>
-            Operational telemetry, ledgers, and outbox replay controls expose sensitive system metadata and require an ADMIN session token.
-          </p>
-          <button className="btn btn-primary" onClick={onOpenAuth}>
-            <Lock size={14} strokeWidth={1.6} />
-            Sign in as organizer
-          </button>
-        </div>
+      <div className="gate-card">
+        <Lock size={28} strokeWidth={1.5} style={{ color: 'var(--accent)', marginBottom: 14 }} />
+        <h1 className="page-title" style={{ fontSize: 24, marginBottom: 8 }}>
+          Ops &amp; ledger inspector
+        </h1>
+        <p className="muted" style={{ margin: '0 auto 22px', maxWidth: 420, fontSize: 13.5, lineHeight: 1.6 }}>
+          Outbox replay controls, payment ledgers, idempotency fingerprints, and audit trails require an authenticated <span className="mono">ADMIN</span> session.
+        </p>
+        <button className="btn btn-primary" onClick={onOpenAuth}>
+          <Lock size={14} strokeWidth={1.7} />
+          Sign in as organizer
+        </button>
       </div>
     );
   }
@@ -245,54 +235,54 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
       {notice && <div className={`notice ${notice.kind}`} role="status">{notice.text}</div>}
 
       {health && (
-        <div className="kpi-grid">
-          <div className="kpi">
-            <div className="kpi-label">PostgreSQL</div>
-            <div className="kpi-value ok">{health.postgresVersion.split(' ')[0]}</div>
-            <div className="kpi-sub">Source of truth</div>
+        <div className="stat-ribbon">
+          <div className="stat-cell">
+            <span className="stat-label">PostgreSQL</span>
+            <span className="stat-value ok">{health.postgresVersion.split(' ')[0]}</span>
+            <span className="stat-sub">Source of truth</span>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">Redis ping</div>
-            <div className={`kpi-value ${health.redisUp ? 'ok' : 'bad'}`}>
+          <div className="stat-cell">
+            <span className="stat-label">Redis ping</span>
+            <span className={`stat-value ${health.redisUp ? 'ok' : 'bad'}`}>
               {health.redisUp ? `${health.redisPingMs} ms` : 'DOWN'}
-            </div>
-            <div className="kpi-sub">Queue &amp; rate limiter</div>
+            </span>
+            <span className="stat-sub">Queue &amp; rate limiter</span>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">HikariCP pool</div>
-            <div className="kpi-value">
+          <div className="stat-cell">
+            <span className="stat-label">HikariCP pool</span>
+            <span className="stat-value">
               {health.hikariActive}<span className="subtle">/{health.hikariMax}</span>
-            </div>
-            <div className="progress-track" style={{ marginTop: 6 }}>
+            </span>
+            <div className="progress-track" style={{ marginTop: 4 }}>
               <div
                 className={`progress-fill ${poolPct > 80 ? 'bad' : poolPct > 50 ? 'warn' : ''}`}
                 style={{ width: `${Math.max(poolPct, 4)}%` }}
               />
             </div>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">JVM heap</div>
-            <div className="kpi-value">
+          <div className="stat-cell">
+            <span className="stat-label">JVM heap</span>
+            <span className="stat-value">
               {health.heapUsedMb}<span className="subtle"> / {health.heapMaxMb} MB</span>
-            </div>
-            <div className="progress-track" style={{ marginTop: 6 }}>
+            </span>
+            <div className="progress-track" style={{ marginTop: 4 }}>
               <div
                 className={`progress-fill ${heapPct > 80 ? 'bad' : heapPct > 60 ? 'warn' : ''}`}
                 style={{ width: `${Math.max(heapPct, 4)}%` }}
               />
             </div>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">Outbox backlog</div>
-            <div className={`kpi-value ${health.failedOutbox > 0 ? 'bad' : health.pendingOutbox > 0 ? 'warn' : 'ok'}`}>
+          <div className="stat-cell">
+            <span className="stat-label">Outbox backlog</span>
+            <span className={`stat-value ${health.failedOutbox > 0 ? 'bad' : health.pendingOutbox > 0 ? 'warn' : 'ok'}`}>
               {health.pendingOutbox}
-            </div>
-            <div className="kpi-sub">{health.failedOutbox} failed</div>
+            </span>
+            <span className="stat-sub">{health.failedOutbox} failed</span>
           </div>
-          <div className="kpi">
-            <div className="kpi-label">Runtime</div>
-            <div className="kpi-value accent">Java {health.javaVersion.split('.')[0]}</div>
-            <div className="kpi-sub">Virtual threads on</div>
+          <div className="stat-cell">
+            <span className="stat-label">Runtime</span>
+            <span className="stat-value accent">Java {health.javaVersion.split('.')[0]}</span>
+            <span className="stat-sub">Virtual threads on</span>
           </div>
         </div>
       )}
