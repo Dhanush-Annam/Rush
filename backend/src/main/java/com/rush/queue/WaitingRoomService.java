@@ -1,6 +1,8 @@
 package com.rush.queue;
 
+import com.rush.common.ApiException;
 import com.rush.config.RushProperties;
+import com.rush.event.EventRepository;
 import com.rush.queue.AdmissionTokenService.IssuedToken;
 import com.rush.stream.EventStreamHub;
 import org.springframework.data.redis.core.Cursor;
@@ -10,6 +12,7 @@ import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -29,16 +32,22 @@ public class WaitingRoomService {
     private final StringRedisTemplate redis;
     private final AdmissionTokenService tokenService;
     private final EventStreamHub eventStreamHub;
+    private final EventRepository eventRepository;
     private final RushProperties properties;
+    private final Clock clock;
 
     public WaitingRoomService(StringRedisTemplate redis,
                               AdmissionTokenService tokenService,
                               EventStreamHub eventStreamHub,
-                              RushProperties properties) {
+                              EventRepository eventRepository,
+                              RushProperties properties,
+                              Clock clock) {
         this.redis = redis;
         this.tokenService = tokenService;
         this.eventStreamHub = eventStreamHub;
+        this.eventRepository = eventRepository;
         this.properties = properties;
+        this.clock = clock;
     }
 
     public record QueueStatusResponse(
@@ -67,6 +76,7 @@ public class WaitingRoomService {
     ) {}
 
     public QueueStatusResponse join(UUID eventId, String userId) {
+        ensureEventExists(eventId);
         String activeToken = getAdmittedToken(eventId, userId);
         if (activeToken != null) {
             return buildStatus(eventId, userId, "ADMITTED", null, activeToken);
@@ -133,8 +143,21 @@ public class WaitingRoomService {
     public QueueStatsResponse stats(UUID eventId) {
         long waiting = size(waitingKey(eventId));
         String admittedRaw = redis.opsForValue().get(admittedCounterKey(eventId));
-        long admitted = admittedRaw == null ? 0L : Long.parseLong(admittedRaw);
+        long admitted = 0L;
+        if (admittedRaw != null) {
+            try {
+                admitted = Long.parseLong(admittedRaw);
+            } catch (NumberFormatException ignored) {
+                admitted = 0L;
+            }
+        }
         return new QueueStatsResponse(eventId, waiting, admitted);
+    }
+
+    private void ensureEventExists(UUID eventId) {
+        if (eventRepository.findMaxSeatsPerUser(eventId).isEmpty()) {
+            throw ApiException.notFound("EVENT_NOT_FOUND", "Event not found: " + eventId);
+        }
     }
 
     public void reset(UUID eventId) {
@@ -181,7 +204,10 @@ public class WaitingRoomService {
         long batchSize = Math.max(1, properties.queue().promoteBatchSize());
         long intervalSec = Math.max(1, properties.queue().promoteIntervalMs() / 1000L);
         long estWait = position == null ? 0 : ((position - 1) / batchSize + 1) * intervalSec;
-        Instant exp = token == null ? null : Instant.now().plusSeconds(properties.admission().tokenTtlSeconds());
+        Instant exp = token == null ? null : tokenService.extractExpiry(token);
+        if (token != null && exp == null) {
+            exp = Instant.now(clock).plusSeconds(properties.admission().tokenTtlSeconds());
+        }
         return new QueueStatusResponse(
                 eventId,
                 userId,

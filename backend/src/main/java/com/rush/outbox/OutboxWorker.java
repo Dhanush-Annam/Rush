@@ -68,27 +68,43 @@ public class OutboxWorker {
 
     /**
      * Callable directly by integration tests and chaos scenarios to deterministically drain outbox.
+     * Processes each record in its own short transaction with a JDBC savepoint around dispatch so
+     * one poison-pill event or SQL error never aborts or rolls back other events in the batch.
      */
     public int processBatch() {
-        Integer count = txTemplate.execute(status -> {
-            List<OutboxRecord> records = outboxRepository.lockPendingBatch(properties.outbox().batchSize());
-            int processed = 0;
-            for (OutboxRecord record : records) {
+        int maxPerRun = Math.max(1, properties.outbox().batchSize());
+        int processed = 0;
+        for (int i = 0; i < maxPerRun; i++) {
+            Integer outcome = txTemplate.execute(status -> {
+                var maybeRecord = outboxRepository.lockNextPending();
+                if (maybeRecord.isEmpty()) {
+                    return -1; // queue empty
+                }
+                OutboxRecord record = maybeRecord.get();
+                Object savepoint = status.createSavepoint();
                 try {
                     dispatch(record);
+                    status.releaseSavepoint(savepoint);
                     outboxRepository.markPublished(record.id());
                     publishedCounter.increment();
-                    processed++;
+                    return 1;
                 } catch (Exception ex) {
+                    status.rollbackToSavepoint(savepoint);
                     log.warn("Outbox dispatch failed for id={} type={} attempt={}: {}",
                             record.id(), record.eventType(), record.attempts() + 1, ex.getMessage());
                     outboxRepository.markRetryOrFailed(record.id(), record.attempts(), record.maxAttempts(), ex.getMessage());
                     failedCounter.increment();
+                    return 0;
                 }
+            });
+            if (outcome == null || outcome < 0) {
+                break;
             }
-            return processed;
-        });
-        return count == null ? 0 : count;
+            if (outcome > 0) {
+                processed++;
+            }
+        }
+        return processed;
     }
 
     private void dispatch(OutboxRecord record) {

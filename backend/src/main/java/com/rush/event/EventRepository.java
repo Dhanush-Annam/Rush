@@ -24,6 +24,7 @@ import java.util.UUID;
 public class EventRepository {
 
     private static final Set<String> ALLOWED_STATUSES = Set.of("DRAFT", "SCHEDULED", "LIVE", "SOLD_OUT", "ENDED");
+    private static final Set<String> ALLOWED_CATEGORIES = Set.of("CONCERT", "FESTIVAL", "SPORTS", "WORKSHOP", "CONFERENCE", "THEATER");
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -79,6 +80,9 @@ public class EventRepository {
                 + "-" + eventId.toString().substring(0, 6);
         String status = normalizeStatus(req.status() == null ? "LIVE" : req.status());
         String category = req.category().trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_CATEGORIES.contains(category)) {
+            throw ApiException.badRequest("INVALID_EVENT_CATEGORY", "Unsupported event category: " + req.category());
+        }
         String organizer = (req.organizer() == null || req.organizer().isBlank()) ? "Rush Organizer" : req.organizer().trim();
         String description = req.description() == null ? "" : req.description().trim();
 

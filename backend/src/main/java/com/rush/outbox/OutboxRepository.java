@@ -70,6 +70,13 @@ public class OutboxRepository {
         ));
     }
 
+    /**
+     * Claims the next single pending outbox event so each event commits and retries independently.
+     */
+    public java.util.Optional<OutboxRecord> lockNextPending() {
+        return lockPendingBatch(1).stream().findFirst();
+    }
+
     public void markPublished(long id) {
         String sql = """
                 UPDATE outbox_events

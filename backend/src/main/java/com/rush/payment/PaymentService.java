@@ -67,6 +67,10 @@ public class PaymentService {
     }
 
     public PaymentWebhookResponse processWebhook(String idempotencyKey, PaymentWebhookRequest request) {
+        if (request.crashAfterCommit() && !properties.chaos().enabled()) {
+            throw ApiException.forbidden("CHAOS_DISABLED", "Fault injection flags are disabled in this environment");
+        }
+
         String effectiveKey = (idempotencyKey == null || idempotencyKey.isBlank())
                 ? request.providerPaymentId()
                 : idempotencyKey.trim();

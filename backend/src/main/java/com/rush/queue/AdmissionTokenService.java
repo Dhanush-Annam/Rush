@@ -40,10 +40,11 @@ public class AdmissionTokenService {
         if (rawSecret == null || rawSecret.length() < 32) {
             throw new IllegalStateException("RUSH_ADMISSION_SECRET must be at least 32 characters");
         }
-        if (properties.admission().enforce() && rawSecret.startsWith("dev-only-")) {
-            throw new IllegalStateException("Refusing to start with default dev secret when rush.admission.enforce=true");
+        boolean placeholder = rawSecret.startsWith("dev-only-") || rawSecret.startsWith("change-me-");
+        if (properties.admission().enforce() && placeholder) {
+            throw new IllegalStateException("Refusing to start with default/placeholder secret when rush.admission.enforce=true");
         }
-        if (rawSecret.startsWith("dev-only-")) {
+        if (placeholder) {
             log.warn("Using default development HMAC secret; set RUSH_ADMISSION_SECRET before production deployment");
         }
         this.secretKey = rawSecret.getBytes(StandardCharsets.UTF_8);
@@ -64,6 +65,25 @@ public class AdmissionTokenService {
         String payloadB64 = B64_ENC.encodeToString(objectMapper.writeValueAsBytes(payload));
         String sigB64 = B64_ENC.encodeToString(sign(payloadB64));
         return new IssuedToken(payloadB64 + "." + sigB64, expiresAt);
+    }
+
+    /**
+     * Reads the expiration timestamp encoded inside a valid admission token.
+     */
+    public Instant extractExpiry(String token) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        String[] parts = token.trim().split("\\.");
+        if (parts.length != 2) {
+            return null;
+        }
+        try {
+            TokenPayload payload = objectMapper.readValue(B64_DEC.decode(parts[0]), TokenPayload.class);
+            return Instant.ofEpochSecond(payload.exp());
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     public void verify(String token, UUID expectedEventId, String expectedUserId) {

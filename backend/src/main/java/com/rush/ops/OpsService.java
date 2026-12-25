@@ -3,6 +3,8 @@ package com.rush.ops;
 import com.rush.common.ApiException;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
+import org.springframework.data.redis.connection.RedisConnectionCommands;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -252,7 +254,8 @@ public class OpsService {
         double redisPingMs = -1;
         try {
             long t0 = System.nanoTime();
-            String pong = redis.getConnectionFactory().getConnection().ping();
+            // Always use redis.execute(...) so pooled connections are safely released back to Lettuce/Jedis.
+            String pong = redis.execute((RedisCallback<String>) RedisConnectionCommands::ping);
             redisPingMs = Math.round(((System.nanoTime() - t0) / 1_000_000.0) * 100.0) / 100.0;
             redisUp = "PONG".equalsIgnoreCase(pong);
         } catch (Exception ignored) {

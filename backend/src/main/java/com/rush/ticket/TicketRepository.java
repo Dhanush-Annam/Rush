@@ -23,7 +23,8 @@ public class TicketRepository {
      * ON CONFLICT (reservation_id) DO NOTHING guarantees exact-once ticket creation.
      */
     public boolean issueTicketIdempotently(UUID reservationId, UUID eventId, UUID seatId, String userId, String seatCode) {
-        String ticketCode = "RUSH-" + seatCode + "-" + reservationId.toString().substring(0, 8).toUpperCase();
+        String compactId = reservationId.toString().replace("-", "").substring(0, 12).toUpperCase();
+        String ticketCode = "RUSH-" + seatCode + "-" + compactId;
         String sql = """
                 INSERT INTO tickets (id, ticket_code, reservation_id, event_id, seat_id, user_id, seat_code)
                 VALUES (:id, :ticketCode, :reservationId, :eventId, :seatId, :userId, :seatCode)

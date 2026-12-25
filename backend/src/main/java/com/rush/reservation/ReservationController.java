@@ -1,5 +1,6 @@
 package com.rush.reservation;
 
+import com.rush.auth.AuthGuard;
 import com.rush.common.ApiException;
 import com.rush.config.RushProperties;
 import com.rush.queue.AdmissionTokenService;
@@ -29,23 +30,29 @@ public class ReservationController {
     private final ReservationService reservationService;
     private final AdmissionTokenService admissionTokenService;
     private final RateLimiterService rateLimiterService;
+    private final AuthGuard authGuard;
     private final RushProperties properties;
 
     public ReservationController(ReservationService reservationService,
                                  AdmissionTokenService admissionTokenService,
                                  RateLimiterService rateLimiterService,
+                                 AuthGuard authGuard,
                                  RushProperties properties) {
         this.reservationService = reservationService;
         this.admissionTokenService = admissionTokenService;
         this.rateLimiterService = rateLimiterService;
+        this.authGuard = authGuard;
         this.properties = properties;
     }
 
     @PostMapping("/holds")
     public ResponseEntity<HoldSeatResponse> holdSeat(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestHeader(value = "X-Admission-Token", required = false) String admissionToken,
             @Valid @RequestBody HoldSeatRequest request
     ) {
+        authGuard.verifyOwnershipIfRequired(authHeader, request.userId());
+
         RateLimitResult rl = rateLimiterService.check("hold:" + request.eventId() + ":" + request.userId());
         if (!rl.allowed()) {
             throw ApiException.tooManyRequests(
@@ -65,14 +72,23 @@ public class ReservationController {
     }
 
     @PostMapping("/{reservationId}/release")
-    public ReservationView releaseHold(@PathVariable UUID reservationId,
-                                       @Valid @RequestBody ReleaseSeatRequest request) {
+    public ReservationView releaseHold(
+            @PathVariable UUID reservationId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @Valid @RequestBody ReleaseSeatRequest request
+    ) {
+        authGuard.verifyOwnershipIfRequired(authHeader, request.userId());
         return reservationService.releaseHold(reservationId, request);
     }
 
     @GetMapping("/{reservationId}")
-    public ReservationView getReservation(@PathVariable UUID reservationId) {
-        return reservationService.findReservationById(reservationId)
+    public ReservationView getReservation(
+            @PathVariable UUID reservationId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader
+    ) {
+        ReservationView view = reservationService.findReservationById(reservationId)
                 .orElseThrow(() -> ApiException.notFound("RESERVATION_NOT_FOUND", "Reservation not found: " + reservationId));
+        authGuard.verifyOwnershipIfRequired(authHeader, view.userId());
+        return view;
     }
 }

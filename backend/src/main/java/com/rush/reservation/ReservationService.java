@@ -72,7 +72,6 @@ public class ReservationService {
             if (strategy == HoldStrategy.REDIS_GATE_POSTGRES) {
                 acquiredRedisGate = redisSeatGate.tryAcquire(request.eventId(), request.seatId(), holdToken, holdTtl);
                 if (!acquiredRedisGate) {
-                    holdConflictCounter.increment();
                     throw ApiException.conflict("SEAT_UNAVAILABLE", "Seat is currently held (shed at Redis gate)");
                 }
             }
@@ -114,14 +113,18 @@ public class ReservationService {
                 String.class
         );
 
-        Integer maxPerUser = jdbc.query(
-                "SELECT max_seats_per_user FROM events WHERE id = :eventId",
+        EventPolicy eventPolicy = jdbc.query(
+                "SELECT max_seats_per_user, status FROM events WHERE id = :eventId",
                 new MapSqlParameterSource("eventId", eventId),
-                (rs, i) -> rs.getInt(1)
+                (rs, i) -> new EventPolicy(rs.getInt("max_seats_per_user"), rs.getString("status"))
         ).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("EVENT_NOT_FOUND", "Event not found: " + eventId));
 
-        int effectiveCap = Math.min(maxPerUser, properties.hold().maxPerUser());
+        if (!"LIVE".equals(eventPolicy.status())) {
+            throw ApiException.conflict("EVENT_NOT_LIVE", "Event is not currently open for bookings (status=" + eventPolicy.status() + ")");
+        }
+
+        int effectiveCap = Math.min(eventPolicy.maxSeatsPerUser(), properties.hold().maxPerUser());
         Integer activeUserCount = jdbc.queryForObject("""
                 SELECT
                     (SELECT COUNT(*) FROM seats
@@ -429,6 +432,8 @@ public class ReservationService {
     private record SeatClaim(String seatCode, int priceCents) {}
 
     private record LockedSeatRow(String seatCode, int priceCents, String status, Instant heldUntil) {}
+
+    private record EventPolicy(int maxSeatsPerUser, String status) {}
 
     private record SeatTarget(UUID eventId, UUID seatId, String userId, UUID holdToken, String status) {}
 }

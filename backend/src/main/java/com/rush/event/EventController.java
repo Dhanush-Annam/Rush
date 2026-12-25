@@ -1,6 +1,6 @@
 package com.rush.event;
 
-import com.rush.auth.AuthTokenService;
+import com.rush.auth.AuthGuard;
 import com.rush.auth.AuthTokenService.Claims;
 import com.rush.common.ApiException;
 import com.rush.event.EventDtos.CreateEventRequest;
@@ -8,6 +8,7 @@ import com.rush.event.EventDtos.EventMetricsSnapshot;
 import com.rush.event.EventDtos.EventSummary;
 import com.rush.event.EventDtos.SeatView;
 import com.rush.event.EventDtos.UpdateEventStatusRequest;
+import com.rush.ops.AuditLogRepository;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -28,11 +30,15 @@ import java.util.UUID;
 public class EventController {
 
     private final EventRepository eventRepository;
-    private final AuthTokenService authTokenService;
+    private final AuthGuard authGuard;
+    private final AuditLogRepository auditLogRepository;
 
-    public EventController(EventRepository eventRepository, AuthTokenService authTokenService) {
+    public EventController(EventRepository eventRepository,
+                           AuthGuard authGuard,
+                           AuditLogRepository auditLogRepository) {
         this.eventRepository = eventRepository;
-        this.authTokenService = authTokenService;
+        this.authGuard = authGuard;
+        this.auditLogRepository = auditLogRepository;
     }
 
     @GetMapping
@@ -52,8 +58,17 @@ public class EventController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @Valid @RequestBody CreateEventRequest request
     ) {
-        Claims claims = requireAdmin(authHeader);
-        return eventRepository.createEvent(request, claims.sub());
+        Claims claims = authGuard.requireAdmin(authHeader);
+        EventSummary created = eventRepository.createEvent(request, claims.sub());
+        auditLogRepository.record(
+                claims.sub(),
+                claims.email(),
+                "EVENT_CREATED",
+                "EVENT",
+                created.id().toString(),
+                Map.of("name", created.name(), "totalSeats", created.totalSeats(), "status", created.status())
+        );
+        return created;
     }
 
     @PatchMapping("/{eventId}/status")
@@ -62,8 +77,17 @@ public class EventController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @Valid @RequestBody UpdateEventStatusRequest request
     ) {
-        requireAdmin(authHeader);
-        return eventRepository.updateStatus(eventId, request.status());
+        Claims claims = authGuard.requireAdmin(authHeader);
+        EventSummary updated = eventRepository.updateStatus(eventId, request.status());
+        auditLogRepository.record(
+                claims.sub(),
+                claims.email(),
+                "EVENT_STATUS_UPDATED",
+                "EVENT",
+                eventId.toString(),
+                Map.of("status", updated.status())
+        );
+        return updated;
     }
 
     @GetMapping("/{eventId}/seats")
@@ -80,13 +104,5 @@ public class EventController {
             throw ApiException.notFound("EVENT_NOT_FOUND", "Event not found: " + eventId);
         }
         return snapshot;
-    }
-
-    private Claims requireAdmin(String authHeader) {
-        Claims claims = authTokenService.verify(authHeader);
-        if (!"ADMIN".equals(claims.role())) {
-            throw ApiException.forbidden("ADMIN_REQUIRED", "Organizer (ADMIN) role required for this action");
-        }
-        return claims;
     }
 }

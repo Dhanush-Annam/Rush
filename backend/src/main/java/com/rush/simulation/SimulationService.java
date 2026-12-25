@@ -88,7 +88,13 @@ public class SimulationService {
                     JOIN reservations r ON r.id = p.reservation_id
                     WHERE r.event_id = ?
                 )
-                """, eventId);
+                OR (
+                    scope = 'payment_webhook'
+                    AND response_body->>'reservationId' IN (
+                        SELECT id::text FROM reservations WHERE event_id = ?
+                    )
+                )
+                """, eventId, eventId);
         jdbc.update("DELETE FROM outbox_events WHERE aggregate_id IN (SELECT id FROM reservations WHERE event_id = ?)", eventId);
         jdbc.update("DELETE FROM outbox_events WHERE aggregate_id IN (SELECT p.id FROM payments p JOIN reservations r ON r.id = p.reservation_id WHERE r.event_id = ?)", eventId);
         jdbc.update("DELETE FROM tickets WHERE event_id = ?", eventId);
