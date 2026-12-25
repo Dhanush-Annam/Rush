@@ -1,0 +1,17 @@
+{$RUSH_DOMAIN} {
+    encode gzip
+
+    # Security headers at TLS edge
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    reverse_proxy frontend:80 {
+        # Preserve real-time Server-Sent Events (SSE) without response buffering
+        flush_interval -1
+    }
+}

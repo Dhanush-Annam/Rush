@@ -1,0 +1,148 @@
+# Public Live Deployment Compose (VPS + Automatic HTTPS via Caddy)
+# Usage:
+#   cp .env.prod.example .env.prod   # fill in real domain & 32+ char random secrets
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#
+# Note: Only ports 80 and 443 are exposed publicly. Postgres, Redis, and backend
+# remain strictly private on the internal Docker bridge network.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: rush-prod-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-rush}
+      POSTGRES_USER: ${POSTGRES_USER:-rush}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=100"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "log_min_duration_statement=250"
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rush} -d ${POSTGRES_DB:-rush}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: rush-prod-redis
+    command:
+      - "redis-server"
+      - "--appendonly"
+      - "yes"
+      - "--maxmemory"
+      - "192mb"
+      - "--maxmemory-policy"
+      - "noeviction"
+    volumes:
+      - redis_prod_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: rush-prod-backend
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-rush}
+      POSTGRES_USER: ${POSTGRES_USER:-rush}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RUSH_ADMISSION_SECRET: ${RUSH_ADMISSION_SECRET:?Set RUSH_ADMISSION_SECRET (>=32 chars) in .env.prod}
+      RUSH_SESSION_SECRET: ${RUSH_SESSION_SECRET:?Set RUSH_SESSION_SECRET (>=32 chars) in .env.prod}
+      RUSH_WEBHOOK_SECRET: ${RUSH_WEBHOOK_SECRET:?Set RUSH_WEBHOOK_SECRET (>=32 chars) in .env.prod}
+      RUSH_CORS_ORIGINS: https://${RUSH_DOMAIN:?Set RUSH_DOMAIN in .env.prod}
+      # Defaults below match strict prod. For a public UI-driven resume sandbox where visitors
+      # click the simulated Checkout button from their browser, set these two to false in .env.prod:
+      RUSH_ADMISSION_ENFORCE: ${RUSH_ADMISSION_ENFORCE:-true}
+      RUSH_ENFORCE_WEBHOOK_SIGNATURE: ${RUSH_ENFORCE_WEBHOOK_SIGNATURE:-true}
+      # Always keep chaos & seeded demo accounts disabled on public deployments.
+      RUSH_CHAOS_ENABLED: "false"
+      RUSH_SEED_DEMO_USERS: "false"
+      RUSH_ENFORCE_AUTH: "true"
+      RUSH_HOLD_STRATEGY: REDIS_GATE_POSTGRES
+      HIKARI_MAX_POOL_SIZE: ${HIKARI_MAX_POOL_SIZE:-20}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q '\"UP\"' || exit 1"]
+      interval: 15s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: rush-prod-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: rush-prod-caddy
+    environment:
+      RUSH_DOMAIN: ${RUSH_DOMAIN:?Set RUSH_DOMAIN in .env.prod}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+volumes:
+  postgres_prod_data:
+  redis_prod_data:
+  caddy_data:
+  caddy_config:
