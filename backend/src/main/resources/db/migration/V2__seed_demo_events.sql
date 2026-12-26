@@ -5,7 +5,7 @@ INSERT INTO events (id, slug, name, venue, category, starts_at, sale_starts_at, 
 VALUES (
     '11111111-1111-1111-1111-111111111111',
     'rush-arena-100',
-    'Rush Arena Showcase (100 Seats)',
+    'Rush Arena Showcase',
     'Main Hall A',
     'CONCERT',
     now() + interval '30 days',
@@ -27,7 +27,7 @@ FROM generate_series(1, 10) AS r
 CROSS JOIN generate_series(1, 10) AS c
 ON CONFLICT (event_id, seat_code) DO NOTHING;
 
--- 2) 60-seat Creative Design Workshop (6 rows x 10 cols) — free registration demo
+-- 2) 60-seat creative workshop (6 rows x 10 cols) — free registration demo
 INSERT INTO events (id, slug, name, venue, category, starts_at, sale_starts_at, total_seats, max_seats_per_user)
 VALUES (
     '22222222-2222-2222-2222-222222222222',

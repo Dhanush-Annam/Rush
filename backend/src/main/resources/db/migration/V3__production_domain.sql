@@ -50,8 +50,8 @@ CREATE INDEX idx_simulation_runs_event ON simulation_runs (event_id);
 
 -- Enrich existing seeded events with real copy & organizer metadata
 UPDATE events
-SET description = 'High-contention 100-seat arena layout calibrated for 1,000-VU stampede, hot-seat locking, and idempotency chaos verification.',
-    organizer   = 'Rush Engineering',
+SET description = 'High-capacity 100-seat arena showcase layout with tiered VIP, Gold, and Silver seating sections.',
+    organizer   = 'Rush Live',
     status      = 'LIVE'
 WHERE id = '11111111-1111-1111-1111-111111111111';
 
@@ -73,7 +73,7 @@ VALUES (
     now() - interval '2 hours',
     120,
     4,
-    'Annual flagship concert night featuring headlining indie and electronic acts. Strict per-user hold cap and virtual waiting room active during drops.',
+    'An open-air evening showcase featuring live music sets under the stars. Reserve your exact seat with a scannable digital pass.',
     'City Lights Presents',
     'LIVE',
     'INR'
@@ -92,20 +92,20 @@ FROM generate_series(1, 10) AS r
 CROSS JOIN generate_series(1, 12) AS c
 ON CONFLICT (event_id, seat_code) DO NOTHING;
 
--- 4) Premier League Final Block (96 seats: 8 x 12)
+-- 4) Riverside T20 Night (96 seats: 8 x 12)
 INSERT INTO events (id, slug, name, venue, category, starts_at, sale_starts_at, total_seats, max_seats_per_user, description, organizer, status, currency)
 VALUES (
     '44444444-4444-4444-4444-444444444444',
     'riverside-t20-night',
-    'T20 Qualifier — Pavilion Block A',
+    'Riverside T20 Night',
     'Riverside Stadium, North Pavilion',
     'SPORTS',
     now() + interval '19 days',
     now() - interval '30 minutes',
     96,
     2,
-    'High-demand stadium release for the final north-pavilion seating block with real-time seat fencing and strict 2-seat limit per account.',
-    'Stadium Box Office',
+    'Evening T20 match seating in the North Pavilion with live seat selection and a 2-seat limit per account.',
+    'Riverside Box Office',
     'LIVE',
     'INR'
 ) ON CONFLICT (id) DO NOTHING;
@@ -123,20 +123,20 @@ FROM generate_series(1, 8) AS r
 CROSS JOIN generate_series(1, 12) AS c
 ON CONFLICT (event_id, seat_code) DO NOTHING;
 
--- 5) Distributed Systems Summit (80 seats: 8 x 10)
+-- 5) Futuremakers Tech Summit (80 seats: 8 x 10)
 INSERT INTO events (id, slug, name, venue, category, starts_at, sale_starts_at, total_seats, max_seats_per_user, description, organizer, status, currency)
 VALUES (
     '55555555-5555-5555-5555-555555555555',
     'futuremakers-tech-summit',
     'Futuremakers Tech Summit',
-    'Bangalore Tech Convention Hall',
-    'CONCERT',
+    'Civic Tech Convention Hall',
+    'CONFERENCE',
     now() + interval '65 days',
     now() + interval '1 day',
     80,
     2,
-    'Single-track conference on consensus, storage engines, tail-latency control, and resilient payment pipelines.',
-    'Systems Guild India',
+    'Single-track conference on practical software architecture, reliable systems, and modern product engineering.',
+    'Futuremakers Collective',
     'SCHEDULED',
     'INR'
 ) ON CONFLICT (id) DO NOTHING;

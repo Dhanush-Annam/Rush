@@ -11,8 +11,8 @@ VALUES (
     now() - interval '1 hour',
     64,
     2,
-    'Intimate sunset acoustic set limited to 64 seated guests. Strict 2-seat cap per account with instant QR pass delivery after confirmation.',
-    'Soundcraft Collective',
+    'An intimate sunset acoustic session for 64 seated guests. Pick your spot and receive a scannable digital pass after confirmation.',
+    'Westside Live',
     'LIVE',
     'INR'
 ) ON CONFLICT (id) DO NOTHING;
