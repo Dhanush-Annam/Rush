@@ -4,8 +4,20 @@
 .env.vps-small
 !.env.example
 !.env.prod.example
-!.env.vps-small.example
 *.local
+*.pem
+*.key
+*.p12
+
+# Owner-only private deployment & operations files
+docker-compose.vps-small.yml
+deploy/Caddyfile.gateway-snippet
+deploy/Caddyfile.host-snippet
+deploy/app-host/
+deploy/export-vps-images.ps1
+deploy/release.sh
+deploy/test-release.sh
+.release-state/
 
 # Java / Maven
 backend/target/

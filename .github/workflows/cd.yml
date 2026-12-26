@@ -9,7 +9,7 @@ name: Rush Release & Deploy (Disabled by Default)
 #   could otherwise publish or deploy a stale commit over a newer `main` release.
 # - `deploy-production` runs ONLY when repository variable ENABLE_PRODUCTION_DEPLOY == 'true'
 #   and after manual/environment approval inside the protected `production` environment.
-#   Note: split-VPS gateway forced-command SSH forwarding is NOT implemented yet.
+#   Note: no remote CI/deploy server hook is provisioned by default.
 
 on:
   workflow_run:
@@ -226,7 +226,6 @@ jobs:
       needs.publish-images.outputs.is_current == 'true'
     environment:
       name: production
-      url: https://rush.bydhanush.dev
     concurrency:
       group: rush-production-deploy
       cancel-in-progress: false
@@ -282,8 +281,9 @@ jobs:
             exit 1
           fi
 
-      # Split-VPS gateway forced-command forwarding is NOT implemented yet.
-      # Keep ENABLE_PRODUCTION_DEPLOY unset until both gateway and app-host wrappers exist and are verified.
+      # Remote server operator hook is not provisioned by default.
+      # Keep ENABLE_PRODUCTION_DEPLOY unset until repository variables, protected secrets,
+      # and the forced-command server script are configured and verified separately.
       - name: Deploy via forced-command SSH (strict host key verification)
         env:
           SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}

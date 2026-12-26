@@ -92,7 +92,7 @@ Displays live PostgreSQL, Redis, HikariCP pool, JVM heap, and outbox health alon
 | **Local Monitoring** | Prometheus 3.2 (collects metrics from `/actuator/prometheus`), Grafana 11.6 (visualizes them) — local `docker-compose.yml` only |
 | **Load & QA** | Node.js runners (`loadtest/*.mjs`), k6 script (`loadtest/rush-benchmark.js`), Testcontainers |
 
-Prometheus and Grafana run only in the optional local stack (`docker-compose.yml --profile full`); they are not deployed in `docker-compose.prod.yml` or the compact VPS profile (`docker-compose.vps-small.yml`).
+Prometheus and Grafana run only in the optional local stack (`docker-compose.yml --profile full`); they are not deployed in `docker-compose.prod.yml` or on the separately configured private VPS demo host.
 
 ## Architecture
 
@@ -147,7 +147,7 @@ Rush/
 ├── frontend/             # React 19 SPA, Nginx config, unit & Playwright E2E tests
 ├── loadtest/             # Burst, sustained, failure-recovery, and k6 scripts
 ├── monitoring/           # Prometheus scrape config & Grafana provisioning
-├── deploy/               # Caddy edge config, release script, mocked release tests
+├── deploy/               # Caddy edge config for generic prod Compose
 └── docs/                 # Architecture, benchmarks, deployment, evidence, images
 ```
 
@@ -178,7 +178,7 @@ All 12 burst and 12 sustained runs recorded **0 oversells, 0 unexpected errors, 
 | **Browser E2E (local)** | **8** Playwright tests (7 desktop, 1 mobile) on generic stack | Passed previously (8/8) |
 | **Strict TLS edge E2E** | **1** Playwright strict-edge test | Passed previously (1/1) |
 | **Live public E2E** | **1** simulated checkout + QR ticket on live demo | Passed previously |
-| **Release script harness** | **11** mocked tests (`deploy/test-release.sh`) | Passed previously (11/11) |
+| **Private release script harness** | **11** mocked checks (private operator script, not bundled) | Prior local operator verification (11/11) |
 | **Remote GitHub Actions CI** | `.github/workflows/ci.yml` | **Not yet run remotely** |
 | **Human usability testing** | Real-user study | **Not yet conducted** |
 
@@ -215,7 +215,8 @@ For source development, start dependencies with `docker compose up -d`, then run
 |---|---|---|---|
 | **Local dev** | `docker-compose.yml` (`--profile full`) | Demo accounts, Chaos Lab, Prometheus & Grafana enabled | Relaxed defaults for local tests/benchmarks |
 | **Public full** | `docker-compose.prod.yml` | **Disabled** (includes Caddy 2; no Prometheus/Grafana) | Auth, admission queue, CSRF, HMAC webhooks, fail-closed limits |
-| **Compact VPS** | `docker-compose.vps-small.yml` | **Disabled** (uses host Caddy, 496 MiB cap; no Prometheus/Grafana) | Same strict enforcement as public full |
+
+> The hosted live demo runs on a separately configured private VPS profile that is not bundled in this public repository; `docker-compose.prod.yml` and `.env.prod.example` provide the generic reproducible production template.
 
 ## Documentation
 

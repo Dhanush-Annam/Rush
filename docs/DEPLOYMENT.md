@@ -68,3 +68,10 @@ Before upgrading, back up PostgreSQL and retain the previous image tags (or comm
 - **Metrics & logs:** Nginx blocks `/actuator/prometheus` externally (`403`); scrape metrics only from a private network or SSH tunnel. In `prod`, logs emit structured ECS JSON with `X-Request-Id` and rotate via `json-file` (`10m` x `3`).
 - **Failure behavior:** Redis outages fail closed (`503`) on strict auth/queue routes while seat ownership stays intact in PostgreSQL. Backend restarts automatically drain `PENDING` outbox rows with idempotent inserts (`ON CONFLICT DO NOTHING`); exhausted `FAILED` rows can be replayed via `POST /api/ops/outbox/{id}/replay` (`ADMIN`).
 - **Single-node boundaries:** Default Compose runs single-node PostgreSQL 17 and Redis 7 (`appendonly yes`, `noeviction`) without HA failover or offsite backups; configure external monitoring and offsite backups for real production traffic.
+
+## CI/CD Workflows
+
+No remote CI or automated deployment is configured by default.
+
+- **CI (`.github/workflows/ci.yml`):** Runs backend unit and Testcontainers integration tests, frontend typecheck/tests/build/audit, local and generic production Compose validation (including fail-closed missing-secret checks), image builds, and isolated Playwright E2E tests. Requires no private deployment files.
+- **CD (`.github/workflows/cd.yml`):** Disabled by default (`ENABLE_GHCR_PUBLISH` and `ENABLE_PRODUCTION_DEPLOY` unset). Publishing immutable GHCR images and deploying via a forced-command SSH operator hook remain inactive until you configure repository variables, protected `production` environment secrets, and a separately provisioned server operator script.

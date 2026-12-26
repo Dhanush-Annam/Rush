@@ -83,17 +83,13 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
 
   docker-and-compose:
-    name: Docker Build, Compose & Script Validation
+    name: Docker Build & Compose Validation
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [backend-unit, frontend]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - name: Validate release script syntax and mock regression tests
-        run: |
-          bash -n deploy/release.sh deploy/test-release.sh
-          bash deploy/test-release.sh
       - name: Build backend image
         run: >
           docker buildx build --load
@@ -108,17 +104,13 @@ jobs:
           -t rush-frontend:ci ./frontend
       - name: Validate local compose config
         run: docker compose -f docker-compose.yml --profile full config -q
-      - name: Assert production and compact compose reject missing secrets
+      - name: Assert production compose rejects missing secrets
         run: |
           if docker compose -f docker-compose.prod.yml config -q 2>/dev/null; then
             echo "ERROR: docker-compose.prod.yml accepted empty secrets"
             exit 1
           fi
-          if docker compose -f docker-compose.vps-small.yml config -q 2>/dev/null; then
-            echo "ERROR: docker-compose.vps-small.yml accepted empty secrets"
-            exit 1
-          fi
-      - name: Validate production and compact compose configs with ephemeral secrets
+      - name: Validate production compose config with ephemeral secrets
         run: |
           ENV_FILE="$RUNNER_TEMP/rush-ci-prod.env"
           cat > "$ENV_FILE" <<EOF
@@ -141,15 +133,6 @@ jobs:
           targets = sorted(p['target'] for p in exposed['caddy'])
           assert targets == [80, 443], f'Unexpected caddy ports: {targets}'
           print('Verified prod compose exposes only caddy ports:', targets)
-          "
-          docker compose -f docker-compose.vps-small.yml --env-file "$ENV_FILE" config -q
-          docker compose -f docker-compose.vps-small.yml --env-file "$ENV_FILE" config --format json | python3 -c "
-          import json, sys
-          cfg = json.load(sys.stdin)
-          exposed = {k: v.get('ports', []) for k, v in cfg['services'].items() if v.get('ports')}
-          assert set(exposed.keys()) == {'frontend'}, f'Unexpected exposed services: {exposed}'
-          assert len(exposed['frontend']) == 1 and exposed['frontend'][0]['target'] == 80
-          print('Verified compact compose exposes only frontend port 80 binding')
           "
           rm -f "$ENV_FILE"
 
