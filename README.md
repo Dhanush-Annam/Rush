@@ -225,3 +225,7 @@ For source development, start dependencies with `docker compose up -d`, then run
 - [docs/evidence/README.md](docs/evidence/README.md) — audited JSON/CSV benchmark & recovery snapshots
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — generic Compose deployment, backup/restore, troubleshooting
 - [SECURITY.md](SECURITY.md) — production security checklist and built-in control inventory
+
+## License
+
+Rush's source code is available under the [MIT License](LICENSE).
