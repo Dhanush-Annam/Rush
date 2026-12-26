@@ -1,0 +1,1639 @@
+{
+  "schemaVersion": 1,
+  "runner": "node-http-sustained (loadtest/run-sustained-benchmark.mjs)",
+  "startedAt": "2026-12-26T07:05:47.403Z",
+  "completedAt": "2026-12-26T07:14:11.224Z",
+  "environment": {
+    "platform": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "cpuModel": "12th Gen Intel(R) Core(TM) i5-12450HX",
+    "logicalCpus": 12,
+    "totalMemoryGiB": 15.71,
+    "nodeVersion": "v26.10.0",
+    "targetBaseUrl": "http://127.0.0.1:18083",
+    "virtualThreadsEnabled": true,
+    "holdTtlSeconds": 120,
+    "telemetryContainers": [
+      "rush-phasef-bench-backend",
+      "rush-phasef-bench-pg",
+      "rush-phasef-bench-redis"
+    ],
+    "pgContainer": "rush-phasef-bench-pg",
+    "redisContainer": "rush-phasef-bench-redis"
+  },
+  "config": {
+    "scenarios": [
+      "SUSTAINED_MIXED",
+      "SUSTAINED_HOT_SEAT"
+    ],
+    "strategies": [
+      "POSTGRES_CONDITIONAL",
+      "POSTGRES_PESSIMISTIC",
+      "REDIS_GATE_POSTGRES"
+    ],
+    "concurrencySteps": [
+      8,
+      24
+    ],
+    "warmupSecondsPerStrategy": 10,
+    "mixedDurationSeconds": 35,
+    "hotDurationSeconds": 30,
+    "mixedTargetRpsPerWorker": 3,
+    "hotTargetRpsPerWorker": 8,
+    "thinkTimeMs": 50,
+    "mixWeights": "65% hold+release / 25% hot-window (10 seats) / 10% completed simulated booking (cap 600 bookable seats per run)"
+  },
+  "summary": {
+    "totalRuns": 12,
+    "allInvariantsPassed": true,
+    "totalOversoldSeats": 0,
+    "totalUnexpectedErrors": 0
+  },
+  "results": [
+    {
+      "scenario": "SUSTAINED_MIXED",
+      "strategy": "POSTGRES_CONDITIONAL",
+      "vus": 8,
+      "configuredDurationSeconds": 35,
+      "actualDurationSeconds": 36.39,
+      "targetOfferedHoldRps": 24,
+      "achievedHoldRps": 22.59,
+      "achievedTotalHttpRps": 45.18,
+      "completedBookings": 83,
+      "completedBookingsPerSec": 2.28,
+      "counts": {
+        "offeredCycles": 822,
+        "holdAttempts": 822,
+        "holdAccepted201": 822,
+        "holdConflict409": 0,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 739,
+        "releaseOk200": 739,
+        "releaseErrors": 0,
+        "confirmAttempts": 83,
+        "confirmAccepted200": 83,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 822,
+          "min": 5.64,
+          "mean": 16.39,
+          "p50": 12.33,
+          "p95": 26.59,
+          "p99": 33.04,
+          "max": 2146.5
+        },
+        "holdAccepted201": {
+          "count": 822,
+          "min": 5.64,
+          "mean": 16.39,
+          "p50": 12.33,
+          "p95": 26.59,
+          "p99": 33.04,
+          "max": 2146.5
+        },
+        "holdConflict409": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "releaseOk200": {
+          "count": 739,
+          "min": 5.04,
+          "mean": 14.37,
+          "p50": 12,
+          "p95": 28.64,
+          "p99": 35.92,
+          "max": 49.13
+        },
+        "confirmAccepted200": {
+          "count": 83,
+          "min": 6.2,
+          "mean": 11.35,
+          "p50": 10.51,
+          "p95": 16.66,
+          "p99": 26.81,
+          "max": 30.33
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 10,
+            "cpuPctMean": 1.37,
+            "cpuPctMax": 2.62,
+            "memMiBMean": 343.75,
+            "memMiBMax": 348.8
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 10,
+            "cpuPctMean": 0.31,
+            "cpuPctMax": 0.5,
+            "memMiBMean": 82.46,
+            "memMiBMax": 92.32
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 10,
+            "cpuPctMean": 0.86,
+            "cpuPctMax": 1.17,
+            "memMiBMean": 5.18,
+            "memMiBMax": 5.96
+          }
+        },
+        "jvmHeapUsedMiBMax": 75,
+        "hikariActiveMax": 8,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 2097,
+          "xactRollback": 1,
+          "blksRead": 4,
+          "blksHit": 120619,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 6597,
+          "keyspaceHits": 822,
+          "keyspaceMisses": 832
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 83,
+        "totalTickets": 83,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 83
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_MIXED",
+      "strategy": "POSTGRES_PESSIMISTIC",
+      "vus": 8,
+      "configuredDurationSeconds": 35,
+      "actualDurationSeconds": 37.04,
+      "targetOfferedHoldRps": 24,
+      "achievedHoldRps": 22.62,
+      "achievedTotalHttpRps": 45.25,
+      "completedBookings": 83,
+      "completedBookingsPerSec": 2.24,
+      "counts": {
+        "offeredCycles": 838,
+        "holdAttempts": 838,
+        "holdAccepted201": 838,
+        "holdConflict409": 0,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 755,
+        "releaseOk200": 755,
+        "releaseErrors": 0,
+        "confirmAttempts": 83,
+        "confirmAccepted200": 83,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 838,
+          "min": 4.68,
+          "mean": 15.07,
+          "p50": 11.73,
+          "p95": 22.57,
+          "p99": 26.85,
+          "max": 2120.32
+        },
+        "holdAccepted201": {
+          "count": 838,
+          "min": 4.68,
+          "mean": 15.07,
+          "p50": 11.73,
+          "p95": 22.57,
+          "p99": 26.85,
+          "max": 2120.32
+        },
+        "holdConflict409": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "releaseOk200": {
+          "count": 755,
+          "min": 4.37,
+          "mean": 21.73,
+          "p50": 11.22,
+          "p95": 28.26,
+          "p99": 34,
+          "max": 2121.06
+        },
+        "confirmAccepted200": {
+          "count": 83,
+          "min": 5.49,
+          "mean": 9.9,
+          "p50": 8.95,
+          "p95": 16.48,
+          "p99": 22.51,
+          "max": 25.06
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 10,
+            "cpuPctMean": 1.37,
+            "cpuPctMax": 5.28,
+            "memMiBMean": 349.15,
+            "memMiBMax": 349.8
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 10,
+            "cpuPctMean": 0.3,
+            "cpuPctMax": 0.81,
+            "memMiBMean": 93.97,
+            "memMiBMax": 95.27
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 10,
+            "cpuPctMean": 0.86,
+            "cpuPctMax": 1.09,
+            "memMiBMean": 4.97,
+            "memMiBMax": 5.9
+          }
+        },
+        "jvmHeapUsedMiBMax": 79,
+        "hikariActiveMax": 8,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 2257,
+          "xactRollback": 0,
+          "blksRead": 1,
+          "blksHit": 112880,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 6725,
+          "keyspaceHits": 838,
+          "keyspaceMisses": 848
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 83,
+        "totalTickets": 83,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 83
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_MIXED",
+      "strategy": "REDIS_GATE_POSTGRES",
+      "vus": 8,
+      "configuredDurationSeconds": 35,
+      "actualDurationSeconds": 36.24,
+      "targetOfferedHoldRps": 24,
+      "achievedHoldRps": 22.6,
+      "achievedTotalHttpRps": 45.2,
+      "completedBookings": 81,
+      "completedBookingsPerSec": 2.24,
+      "counts": {
+        "offeredCycles": 819,
+        "holdAttempts": 819,
+        "holdAccepted201": 819,
+        "holdConflict409": 0,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 738,
+        "releaseOk200": 738,
+        "releaseErrors": 0,
+        "confirmAttempts": 81,
+        "confirmAccepted200": 81,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 819,
+          "min": 4.73,
+          "mean": 12.09,
+          "p50": 10.97,
+          "p95": 22.06,
+          "p99": 30.24,
+          "max": 38.96
+        },
+        "holdAccepted201": {
+          "count": 819,
+          "min": 4.73,
+          "mean": 12.09,
+          "p50": 10.97,
+          "p95": 22.06,
+          "p99": 30.24,
+          "max": 38.96
+        },
+        "holdConflict409": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "releaseOk200": {
+          "count": 738,
+          "min": 4.36,
+          "mean": 17.98,
+          "p50": 10.28,
+          "p95": 25.59,
+          "p99": 34.54,
+          "max": 2162.61
+        },
+        "confirmAccepted200": {
+          "count": 81,
+          "min": 5.32,
+          "mean": 35.08,
+          "p50": 8.72,
+          "p95": 14.99,
+          "p99": 437.92,
+          "max": 2118.28
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 10,
+            "cpuPctMean": 2.7,
+            "cpuPctMax": 10.79,
+            "memMiBMean": 349.62,
+            "memMiBMax": 350.2
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 10,
+            "cpuPctMean": 0.25,
+            "cpuPctMax": 0.59,
+            "memMiBMean": 95.82,
+            "memMiBMax": 96.98
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 10,
+            "cpuPctMean": 0.85,
+            "cpuPctMax": 1.07,
+            "memMiBMean": 5.03,
+            "memMiBMax": 5.76
+          }
+        },
+        "jvmHeapUsedMiBMax": 81,
+        "hikariActiveMax": 8,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 2129,
+          "xactRollback": 0,
+          "blksRead": 0,
+          "blksHit": 104654,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 8211,
+          "keyspaceHits": 1638,
+          "keyspaceMisses": 10
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 81,
+        "totalTickets": 81,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 81
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_MIXED",
+      "strategy": "POSTGRES_CONDITIONAL",
+      "vus": 24,
+      "configuredDurationSeconds": 35,
+      "actualDurationSeconds": 36.49,
+      "targetOfferedHoldRps": 72,
+      "achievedHoldRps": 67.96,
+      "achievedTotalHttpRps": 132.21,
+      "completedBookings": 248,
+      "completedBookingsPerSec": 6.8,
+      "counts": {
+        "offeredCycles": 2480,
+        "holdAttempts": 2480,
+        "holdAccepted201": 2345,
+        "holdConflict409": 135,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 2097,
+        "releaseOk200": 2097,
+        "releaseErrors": 0,
+        "confirmAttempts": 248,
+        "confirmAccepted200": 248,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 2480,
+          "min": 4.71,
+          "mean": 27.01,
+          "p50": 14.56,
+          "p95": 64,
+          "p99": 102.52,
+          "max": 2196
+        },
+        "holdAccepted201": {
+          "count": 2345,
+          "min": 4.71,
+          "mean": 27.53,
+          "p50": 14.7,
+          "p95": 64.65,
+          "p99": 103.57,
+          "max": 2196
+        },
+        "holdConflict409": {
+          "count": 135,
+          "min": 4.86,
+          "mean": 17.9,
+          "p50": 12.07,
+          "p95": 42.67,
+          "p99": 75.59,
+          "max": 95.33
+        },
+        "releaseOk200": {
+          "count": 2097,
+          "min": 4.16,
+          "mean": 20.15,
+          "p50": 12.05,
+          "p95": 49.86,
+          "p99": 81.68,
+          "max": 2193.03
+        },
+        "confirmAccepted200": {
+          "count": 248,
+          "min": 5.18,
+          "mean": 31.76,
+          "p50": 14.56,
+          "p95": 65.91,
+          "p99": 126.01,
+          "max": 2086.74
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 10,
+            "cpuPctMean": 1.87,
+            "cpuPctMax": 9.9,
+            "memMiBMean": 350.43,
+            "memMiBMax": 351.5
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 10,
+            "cpuPctMean": 0.39,
+            "cpuPctMax": 1.14,
+            "memMiBMean": 124.38,
+            "memMiBMax": 136.8
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 10,
+            "cpuPctMean": 0.52,
+            "cpuPctMax": 0.74,
+            "memMiBMean": 5.35,
+            "memMiBMax": 6.08
+          }
+        },
+        "jvmHeapUsedMiBMax": 85,
+        "hikariActiveMax": 12,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 5768,
+          "xactRollback": 131,
+          "blksRead": 0,
+          "blksHit": 317656,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 19321,
+          "keyspaceHits": 2480,
+          "keyspaceMisses": 2355
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 248,
+        "totalTickets": 248,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 248
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_MIXED",
+      "strategy": "POSTGRES_PESSIMISTIC",
+      "vus": 24,
+      "configuredDurationSeconds": 35,
+      "actualDurationSeconds": 36.96,
+      "targetOfferedHoldRps": 72,
+      "achievedHoldRps": 67.9,
+      "achievedTotalHttpRps": 133,
+      "completedBookings": 251,
+      "completedBookingsPerSec": 6.79,
+      "counts": {
+        "offeredCycles": 2510,
+        "holdAttempts": 2510,
+        "holdAccepted201": 2406,
+        "holdConflict409": 104,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 2155,
+        "releaseOk200": 2155,
+        "releaseErrors": 0,
+        "confirmAttempts": 251,
+        "confirmAccepted200": 251,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 2510,
+          "min": 3,
+          "mean": 12.98,
+          "p50": 9.04,
+          "p95": 28.06,
+          "p99": 39.54,
+          "max": 2088.34
+        },
+        "holdAccepted201": {
+          "count": 2406,
+          "min": 4.31,
+          "mean": 13.19,
+          "p50": 9.18,
+          "p95": 28.33,
+          "p99": 39.67,
+          "max": 2088.34
+        },
+        "holdConflict409": {
+          "count": 104,
+          "min": 3,
+          "mean": 8.07,
+          "p50": 6.46,
+          "p95": 17.5,
+          "p99": 24,
+          "max": 28.62
+        },
+        "releaseOk200": {
+          "count": 2155,
+          "min": 3.8,
+          "mean": 14.56,
+          "p50": 7.48,
+          "p95": 22.4,
+          "p99": 34.61,
+          "max": 2104.9
+        },
+        "confirmAccepted200": {
+          "count": 251,
+          "min": 4.85,
+          "mean": 28.2,
+          "p50": 8.89,
+          "p95": 25.94,
+          "p99": 55.38,
+          "max": 2080.74
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 10,
+            "cpuPctMean": 0.92,
+            "cpuPctMax": 2.69,
+            "memMiBMean": 361.15,
+            "memMiBMax": 371.3
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 10,
+            "cpuPctMean": 0.33,
+            "cpuPctMax": 0.98,
+            "memMiBMean": 140.01,
+            "memMiBMax": 142.9
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 10,
+            "cpuPctMean": 0.58,
+            "cpuPctMax": 0.88,
+            "memMiBMean": 5.13,
+            "memMiBMax": 5.84
+          }
+        },
+        "jvmHeapUsedMiBMax": 96,
+        "hikariActiveMax": 11,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 5938,
+          "xactRollback": 107,
+          "blksRead": 0,
+          "blksHit": 361571,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 19685,
+          "keyspaceHits": 2510,
+          "keyspaceMisses": 2416
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 251,
+        "totalTickets": 251,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 251
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_MIXED",
+      "strategy": "REDIS_GATE_POSTGRES",
+      "vus": 24,
+      "configuredDurationSeconds": 35,
+      "actualDurationSeconds": 37.02,
+      "targetOfferedHoldRps": 72,
+      "achievedHoldRps": 67.91,
+      "achievedTotalHttpRps": 132.64,
+      "completedBookings": 251,
+      "completedBookingsPerSec": 6.78,
+      "counts": {
+        "offeredCycles": 2514,
+        "holdAttempts": 2514,
+        "holdAccepted201": 2396,
+        "holdConflict409": 118,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 2145,
+        "releaseOk200": 2145,
+        "releaseErrors": 0,
+        "confirmAttempts": 251,
+        "confirmAccepted200": 251,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 2514,
+          "min": 2,
+          "mean": 14.66,
+          "p50": 10.34,
+          "p95": 24.33,
+          "p99": 41.31,
+          "max": 2111.64
+        },
+        "holdAccepted201": {
+          "count": 2396,
+          "min": 4.23,
+          "mean": 15.13,
+          "p50": 10.66,
+          "p95": 25.11,
+          "p99": 42.18,
+          "max": 2111.64
+        },
+        "holdConflict409": {
+          "count": 118,
+          "min": 2,
+          "mean": 5.08,
+          "p50": 4.07,
+          "p95": 11.07,
+          "p99": 14.28,
+          "max": 15.27
+        },
+        "releaseOk200": {
+          "count": 2145,
+          "min": 3.29,
+          "mean": 12.73,
+          "p50": 9.67,
+          "p95": 26.4,
+          "p99": 34.61,
+          "max": 2097.96
+        },
+        "confirmAccepted200": {
+          "count": 251,
+          "min": 4.62,
+          "mean": 26.16,
+          "p50": 8.21,
+          "p95": 17.19,
+          "p99": 29.46,
+          "max": 2111.91
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 10,
+            "cpuPctMean": 0.93,
+            "cpuPctMax": 1.79,
+            "memMiBMean": 384.05,
+            "memMiBMax": 396.1
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 10,
+            "cpuPctMean": 0.46,
+            "cpuPctMax": 1.36,
+            "memMiBMean": 144.29,
+            "memMiBMax": 146.6
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 10,
+            "cpuPctMean": 0.77,
+            "cpuPctMax": 1.06,
+            "memMiBMean": 5.41,
+            "memMiBMax": 5.88
+          }
+        },
+        "jvmHeapUsedMiBMax": 101,
+        "hikariActiveMax": 22,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 5902,
+          "xactRollback": 0,
+          "blksRead": 10,
+          "blksHit": 477211,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 24571,
+          "keyspaceHits": 4910,
+          "keyspaceMisses": 10
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 251,
+        "totalTickets": 251,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 251
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_HOT_SEAT",
+      "strategy": "POSTGRES_CONDITIONAL",
+      "vus": 8,
+      "configuredDurationSeconds": 30,
+      "actualDurationSeconds": 30.12,
+      "targetOfferedHoldRps": 64,
+      "achievedHoldRps": 63.76,
+      "achievedTotalHttpRps": 63.76,
+      "completedBookings": 0,
+      "completedBookingsPerSec": 0,
+      "counts": {
+        "offeredCycles": 1920,
+        "holdAttempts": 1920,
+        "holdAccepted201": 1,
+        "holdConflict409": 1919,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 0,
+        "releaseOk200": 0,
+        "releaseErrors": 0,
+        "confirmAttempts": 0,
+        "confirmAccepted200": 0,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 1920,
+          "min": 2.61,
+          "mean": 10.6,
+          "p50": 5.53,
+          "p95": 10.96,
+          "p99": 14.56,
+          "max": 2118.27
+        },
+        "holdAccepted201": {
+          "count": 1,
+          "min": 7.17,
+          "mean": 7.17,
+          "p50": 7.17,
+          "p95": 7.17,
+          "p99": 7.17,
+          "max": 7.17
+        },
+        "holdConflict409": {
+          "count": 1919,
+          "min": 2.61,
+          "mean": 10.6,
+          "p50": 5.53,
+          "p95": 10.96,
+          "p99": 14.56,
+          "max": 2118.27
+        },
+        "releaseOk200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "confirmAccepted200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 8,
+            "cpuPctMean": 0.73,
+            "cpuPctMax": 1.17,
+            "memMiBMean": 395.84,
+            "memMiBMax": 396.2
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 8,
+            "cpuPctMean": 0.49,
+            "cpuPctMax": 0.58,
+            "memMiBMean": 147.04,
+            "memMiBMax": 148.4
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 8,
+            "cpuPctMean": 0.94,
+            "cpuPctMax": 1.46,
+            "memMiBMean": 5.38,
+            "memMiBMax": 6.65
+          }
+        },
+        "jvmHeapUsedMiBMax": 113,
+        "hikariActiveMax": 8,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 387,
+          "xactRollback": 1813,
+          "blksRead": 0,
+          "blksHit": 92722,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 7698,
+          "keyspaceHits": 1920,
+          "keyspaceMisses": 8
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 0,
+        "totalTickets": 0,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 0
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_HOT_SEAT",
+      "strategy": "POSTGRES_PESSIMISTIC",
+      "vus": 8,
+      "configuredDurationSeconds": 30,
+      "actualDurationSeconds": 30.11,
+      "targetOfferedHoldRps": 64,
+      "achievedHoldRps": 63.77,
+      "achievedTotalHttpRps": 63.77,
+      "completedBookings": 0,
+      "completedBookingsPerSec": 0,
+      "counts": {
+        "offeredCycles": 1920,
+        "holdAttempts": 1920,
+        "holdAccepted201": 1,
+        "holdConflict409": 1919,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 0,
+        "releaseOk200": 0,
+        "releaseErrors": 0,
+        "confirmAttempts": 0,
+        "confirmAccepted200": 0,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 1920,
+          "min": 2.75,
+          "mean": 9.64,
+          "p50": 5.49,
+          "p95": 11.46,
+          "p99": 17.62,
+          "max": 2128.1
+        },
+        "holdAccepted201": {
+          "count": 1,
+          "min": 5.63,
+          "mean": 5.63,
+          "p50": 5.63,
+          "p95": 5.63,
+          "p99": 5.63,
+          "max": 5.63
+        },
+        "holdConflict409": {
+          "count": 1919,
+          "min": 2.75,
+          "mean": 9.64,
+          "p50": 5.49,
+          "p95": 11.46,
+          "p99": 17.62,
+          "max": 2128.1
+        },
+        "releaseOk200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "confirmAccepted200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 8,
+            "cpuPctMean": 1.3,
+            "cpuPctMax": 4.01,
+            "memMiBMean": 411.94,
+            "memMiBMax": 428.8
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 8,
+            "cpuPctMean": 0.34,
+            "cpuPctMax": 0.42,
+            "memMiBMean": 147.32,
+            "memMiBMax": 148.1
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 8,
+            "cpuPctMean": 0.89,
+            "cpuPctMax": 1.05,
+            "memMiBMean": 5.31,
+            "memMiBMax": 5.78
+          }
+        },
+        "jvmHeapUsedMiBMax": 128,
+        "hikariActiveMax": 8,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 225,
+          "xactRollback": 1892,
+          "blksRead": 0,
+          "blksHit": 32913,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 7698,
+          "keyspaceHits": 1920,
+          "keyspaceMisses": 8
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 0,
+        "totalTickets": 0,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 0
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_HOT_SEAT",
+      "strategy": "REDIS_GATE_POSTGRES",
+      "vus": 8,
+      "configuredDurationSeconds": 30,
+      "actualDurationSeconds": 30.12,
+      "targetOfferedHoldRps": 64,
+      "achievedHoldRps": 63.75,
+      "achievedTotalHttpRps": 63.75,
+      "completedBookings": 0,
+      "completedBookingsPerSec": 0,
+      "counts": {
+        "offeredCycles": 1920,
+        "holdAttempts": 1920,
+        "holdAccepted201": 1,
+        "holdConflict409": 1919,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 0,
+        "releaseOk200": 0,
+        "releaseErrors": 0,
+        "confirmAttempts": 0,
+        "confirmAccepted200": 0,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 1920,
+          "min": 1.41,
+          "mean": 7.64,
+          "p50": 4.05,
+          "p95": 7.26,
+          "p99": 9.62,
+          "max": 2116.5
+        },
+        "holdAccepted201": {
+          "count": 1,
+          "min": 7.91,
+          "mean": 7.91,
+          "p50": 7.91,
+          "p95": 7.91,
+          "p99": 7.91,
+          "max": 7.91
+        },
+        "holdConflict409": {
+          "count": 1919,
+          "min": 1.41,
+          "mean": 7.64,
+          "p50": 4.05,
+          "p95": 7.25,
+          "p99": 9.62,
+          "max": 2116.5
+        },
+        "releaseOk200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "confirmAccepted200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 8,
+            "cpuPctMean": 1.19,
+            "cpuPctMax": 4.78,
+            "memMiBMean": 428.44,
+            "memMiBMax": 428.8
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 8,
+            "cpuPctMean": 0.31,
+            "cpuPctMax": 0.46,
+            "memMiBMean": 147.39,
+            "memMiBMax": 147.9
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 8,
+            "cpuPctMean": 0.84,
+            "cpuPctMax": 1.03,
+            "memMiBMean": 5.2,
+            "memMiBMax": 5.84
+          }
+        },
+        "jvmHeapUsedMiBMax": 128,
+        "hikariActiveMax": 1,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 160,
+          "xactRollback": 112,
+          "blksRead": 0,
+          "blksHit": 9939,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 9618,
+          "keyspaceHits": 1920,
+          "keyspaceMisses": 8
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 0,
+        "totalTickets": 0,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 0
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_HOT_SEAT",
+      "strategy": "POSTGRES_CONDITIONAL",
+      "vus": 24,
+      "configuredDurationSeconds": 30,
+      "actualDurationSeconds": 30.11,
+      "targetOfferedHoldRps": 192,
+      "achievedHoldRps": 191.3,
+      "achievedTotalHttpRps": 191.3,
+      "completedBookings": 0,
+      "completedBookingsPerSec": 0,
+      "counts": {
+        "offeredCycles": 5760,
+        "holdAttempts": 5760,
+        "holdAccepted201": 1,
+        "holdConflict409": 5759,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 0,
+        "releaseOk200": 0,
+        "releaseErrors": 0,
+        "confirmAttempts": 0,
+        "confirmAccepted200": 0,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 5760,
+          "min": 2.28,
+          "mean": 10.31,
+          "p50": 8.24,
+          "p95": 15.33,
+          "p99": 22.97,
+          "max": 2135.2
+        },
+        "holdAccepted201": {
+          "count": 1,
+          "min": 18.44,
+          "mean": 18.44,
+          "p50": 18.44,
+          "p95": 18.44,
+          "p99": 18.44,
+          "max": 18.44
+        },
+        "holdConflict409": {
+          "count": 5759,
+          "min": 2.28,
+          "mean": 10.31,
+          "p50": 8.24,
+          "p95": 15.31,
+          "p99": 22.97,
+          "max": 2135.2
+        },
+        "releaseOk200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "confirmAccepted200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 8,
+            "cpuPctMean": 0.94,
+            "cpuPctMax": 2.58,
+            "memMiBMean": 428.73,
+            "memMiBMax": 429.3
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 8,
+            "cpuPctMean": 0.33,
+            "cpuPctMax": 0.4,
+            "memMiBMean": 147.71,
+            "memMiBMax": 148.1
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 8,
+            "cpuPctMean": 0.93,
+            "cpuPctMax": 1.25,
+            "memMiBMean": 5.83,
+            "memMiBMax": 6.74
+          }
+        },
+        "jvmHeapUsedMiBMax": 120,
+        "hikariActiveMax": 8,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 321,
+          "xactRollback": 5463,
+          "blksRead": 0,
+          "blksHit": 96743,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 23061,
+          "keyspaceHits": 5760,
+          "keyspaceMisses": 9
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 0,
+        "totalTickets": 0,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 0
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_HOT_SEAT",
+      "strategy": "POSTGRES_PESSIMISTIC",
+      "vus": 24,
+      "configuredDurationSeconds": 30,
+      "actualDurationSeconds": 30.12,
+      "targetOfferedHoldRps": 192,
+      "achievedHoldRps": 191.23,
+      "achievedTotalHttpRps": 191.23,
+      "completedBookings": 0,
+      "completedBookingsPerSec": 0,
+      "counts": {
+        "offeredCycles": 5760,
+        "holdAttempts": 5760,
+        "holdAccepted201": 1,
+        "holdConflict409": 5759,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 0,
+        "releaseOk200": 0,
+        "releaseErrors": 0,
+        "confirmAttempts": 0,
+        "confirmAccepted200": 0,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 5760,
+          "min": 2.2,
+          "mean": 13.41,
+          "p50": 10.2,
+          "p95": 17.4,
+          "p99": 26.14,
+          "max": 2142.59
+        },
+        "holdAccepted201": {
+          "count": 1,
+          "min": 5.7,
+          "mean": 5.7,
+          "p50": 5.7,
+          "p95": 5.7,
+          "p99": 5.7,
+          "max": 5.7
+        },
+        "holdConflict409": {
+          "count": 5759,
+          "min": 2.2,
+          "mean": 13.41,
+          "p50": 10.2,
+          "p95": 17.4,
+          "p99": 26.15,
+          "max": 2142.59
+        },
+        "releaseOk200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "confirmAccepted200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 8,
+            "cpuPctMean": 1.24,
+            "cpuPctMax": 3.97,
+            "memMiBMean": 428.85,
+            "memMiBMax": 429.7
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 8,
+            "cpuPctMean": 0.37,
+            "cpuPctMax": 0.45,
+            "memMiBMean": 148.26,
+            "memMiBMax": 148.8
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 8,
+            "cpuPctMean": 1.03,
+            "cpuPctMax": 1.2,
+            "memMiBMean": 5.81,
+            "memMiBMax": 6.5
+          }
+        },
+        "jvmHeapUsedMiBMax": 112,
+        "hikariActiveMax": 11,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 323,
+          "xactRollback": 5694,
+          "blksRead": 0,
+          "blksHit": 88965,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 23061,
+          "keyspaceHits": 5760,
+          "keyspaceMisses": 9
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 0,
+        "totalTickets": 0,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 0
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    },
+    {
+      "scenario": "SUSTAINED_HOT_SEAT",
+      "strategy": "REDIS_GATE_POSTGRES",
+      "vus": 24,
+      "configuredDurationSeconds": 30,
+      "actualDurationSeconds": 30.12,
+      "targetOfferedHoldRps": 192,
+      "achievedHoldRps": 191.24,
+      "achievedTotalHttpRps": 191.24,
+      "completedBookings": 0,
+      "completedBookingsPerSec": 0,
+      "counts": {
+        "offeredCycles": 5760,
+        "holdAttempts": 5760,
+        "holdAccepted201": 1,
+        "holdConflict409": 5759,
+        "holdRateLimited429": 0,
+        "holdUnexpectedErrors": 0,
+        "releaseAttempts": 0,
+        "releaseOk200": 0,
+        "releaseErrors": 0,
+        "confirmAttempts": 0,
+        "confirmAccepted200": 0,
+        "confirmReplayed200": 0,
+        "confirmUnexpectedErrors": 0,
+        "totalUnexpectedErrors": 0
+      },
+      "errorBreakdown": {},
+      "latencyMs": {
+        "allHolds": {
+          "count": 5760,
+          "min": 1.28,
+          "mean": 9.23,
+          "p50": 5.2,
+          "p95": 10.58,
+          "p99": 17.94,
+          "max": 2118.02
+        },
+        "holdAccepted201": {
+          "count": 1,
+          "min": 7.24,
+          "mean": 7.24,
+          "p50": 7.24,
+          "p95": 7.24,
+          "p99": 7.24,
+          "max": 7.24
+        },
+        "holdConflict409": {
+          "count": 5759,
+          "min": 1.28,
+          "mean": 9.23,
+          "p50": 5.2,
+          "p95": 10.58,
+          "p99": 17.94,
+          "max": 2118.02
+        },
+        "releaseOk200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        },
+        "confirmAccepted200": {
+          "count": 0,
+          "min": null,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "max": null
+        }
+      },
+      "telemetry": {
+        "services": {
+          "rush-phasef-bench-backend": {
+            "samples": 8,
+            "cpuPctMean": 0.72,
+            "cpuPctMax": 1.11,
+            "memMiBMean": 448.84,
+            "memMiBMax": 465.3
+          },
+          "rush-phasef-bench-pg": {
+            "samples": 8,
+            "cpuPctMean": 0.25,
+            "cpuPctMax": 0.32,
+            "memMiBMean": 143.34,
+            "memMiBMax": 149.4
+          },
+          "rush-phasef-bench-redis": {
+            "samples": 8,
+            "cpuPctMean": 1.07,
+            "cpuPctMax": 1.47,
+            "memMiBMean": 5.6,
+            "memMiBMax": 6.18
+          }
+        },
+        "jvmHeapUsedMiBMax": 145,
+        "hikariActiveMax": 1,
+        "hikariPendingMax": 0,
+        "postgresDelta": {
+          "xactCommit": 167,
+          "xactRollback": 328,
+          "blksRead": 0,
+          "blksHit": 12850,
+          "deadlocks": 0,
+          "cacheHitRatioPct": 100
+        },
+        "redisDelta": {
+          "commandsProcessed": 28821,
+          "keyspaceHits": 5760,
+          "keyspaceMisses": 9
+        }
+      },
+      "postRunMetrics": {
+        "totalOversold": 0,
+        "totalConfirmed": 0,
+        "totalTickets": 0,
+        "totalPendingOutbox": 0,
+        "totalBookedSeats": 0
+      },
+      "invariants": {
+        "zeroOversold": true,
+        "zeroUnexpectedErrors": true,
+        "exactTicketsIssued": true,
+        "bookingsMatchConfirmed": true,
+        "hotSeatSingleWinner": true
+      },
+      "allInvariantsPassed": true
+    }
+  ]
+}

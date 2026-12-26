@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "suite": "phasef-docker-failure-recovery",
+  "startedAt": "2026-12-26T07:04:04.636Z",
+  "completedAt": "2026-12-26T07:05:11.795Z",
+  "environment": {
+    "platform": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "logicalCpus": 12,
+    "totalMemoryGiB": 15.71,
+    "nodeVersion": "v26.10.0",
+    "backendImage": "rush-backend:phasef",
+    "postgresImage": "postgres:17-alpine",
+    "redisImage": "redis:7-alpine",
+    "isolatedNetwork": "rush-phasef-net",
+    "loopbackPorts": {
+      "pg": 15434,
+      "redis": 16380,
+      "strictBackend": 18082,
+      "devBackend": 18081
+    }
+  },
+  "scenarios": {
+    "redisOutageStrict": {
+      "passed": true,
+      "mode": "strict_prod (fail-closed)",
+      "outageDurationMs": 4819.9,
+      "observedRecoveryAfterDockerStartMs": 395.24,
+      "actuatorHealthDuringOutage": {
+        "httpStatus": 503,
+        "bodyStatus": "DOWN"
+      },
+      "responsesDuringOutage": {
+        "login": {
+          "httpStatus": 503,
+          "code": "RATE_LIMIT_UNAVAILABLE",
+          "elapsedMs": 784.89
+        },
+        "authMe": {
+          "httpStatus": 503,
+          "code": "AUTH_REVOCATION_UNAVAILABLE",
+          "elapsedMs": 768.77
+        },
+        "queueJoin": {
+          "httpStatus": 503,
+          "code": "AUTH_REVOCATION_UNAVAILABLE",
+          "elapsedMs": 768.66
+        },
+        "queueStats": {
+          "httpStatus": 503,
+          "code": "QUEUE_UNAVAILABLE",
+          "elapsedMs": 763.05
+        }
+      },
+      "aofQueueEntrySurvivedRestart": true,
+      "postRecoveryQueuePosition": 1
+    },
+    "backendSigkillOutboxRecovery": {
+      "passed": true,
+      "boundaryType": "controlled persisted post-commit boundary (RUSH_OUTBOX_ENABLED=false on container A, then SIGKILL before drain)",
+      "note": "Proves durable PostgreSQL commit + replacement-instance scheduled outbox recovery. Does not claim arbitrary kernel panic or storage-corruption resilience.",
+      "preKillDbState": {
+        "seat": "BOOKED",
+        "reservation": "CONFIRMED",
+        "payment": "SUCCEEDED",
+        "outbox": "PENDING",
+        "tickets": 0
+      },
+      "replacementReadyFromStartMs": 7230.76,
+      "outboxDrainedFromKillMs": 8227.13,
+      "outboxDrainedFromStartMs": 7613.5,
+      "postRecoveryDbState": {
+        "seat": "BOOKED",
+        "reservation": "CONFIRMED",
+        "outbox": "PUBLISHED",
+        "tickets": 1,
+        "payments": 1
+      }
+    },
+    "signedDuplicateWebhooks": {
+      "passed": true,
+      "sameKeyConcurrentReplays": {
+        "sent": 10,
+        "http200Replayed": 10
+      },
+      "differentKeySameProviderIdReplays": {
+        "sent": 5,
+        "http200Replayed": 5
+      },
+      "tamperedSignature": {
+        "httpStatus": 401,
+        "code": "WEBHOOK_SIGNATURE_INVALID"
+      },
+      "expiredTimestamp": {
+        "httpStatus": 401,
+        "code": "WEBHOOK_SIGNATURE_EXPIRED"
+      },
+      "conflictingOutcomeReplay": {
+        "httpStatus": 422,
+        "code": "IDEMPOTENCY_KEY_REUSED"
+      },
+      "dbInvariants": {
+        "payments": 1,
+        "outboxEvents": 1,
+        "tickets": 1
+      }
+    },
+    "expiredHoldRecovery": {
+      "passed": true,
+      "configuredHoldTtlSeconds": 10,
+      "configuredReaperIntervalMs": 1000,
+      "redisGateExistedBeforeExpiry": true,
+      "observedReaperLagAfterExpiryMs": 2200,
+      "postExpirySeatStatus": "AVAILABLE",
+      "postExpiryReservationStatus": "EXPIRED",
+      "redisGateRemovedAfterReap": true,
+      "latePaymentRace": {
+        "lateAPaymentInitialStatus": "REFUND_REQUIRED",
+        "lateAPaymentSettledStatus": "REFUNDED",
+        "lateARefundOutboxStatus": "PUBLISHED",
+        "userBReservationStatus": "CONFIRMED",
+        "ticketsOnLateSeat": 1,
+        "soleTicketOwnerMatchesUserB": true
+      }
+    },
+    "redisOutageDegraded": {
+      "passed": true,
+      "mode": "non_strict_dev (rateLimitFailClosed=false, REDIS_GATE_POSTGRES fails open to PG)",
+      "redisUpDuringOutage": false,
+      "hotSeatContenders": 20,
+      "accepted201": 1,
+      "conflicts409": 19,
+      "unexpectedErrors": 0,
+      "pgHeldReservationsForHotSeat": 1,
+      "observedRecoveryAfterDockerStartMs": 1187.98,
+      "totalOversoldSeatsEvent": 0
+    }
+  },
+  "allPassed": true
+}
