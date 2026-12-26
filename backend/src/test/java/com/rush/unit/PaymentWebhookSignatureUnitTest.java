@@ -16,7 +16,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PaymentWebhookSignatureUnitTest {
 
-    private static final String SECRET = "webhook-secret-with-more-than-thirty-two-chars!!";
+    private static final String ADMISSION_SECRET = "admission-secret-key-with-more-than-thirty-two-chars!!";
+    private static final String WEBHOOK_SECRET = "webhook-secret-with-more-than-thirty-two-chars!!";
     private static final Instant NOW = Instant.parse("2026-12-25T10:00:00Z");
 
     private RushProperties props(String webhookSecret, boolean enforce) {
@@ -24,7 +25,7 @@ class PaymentWebhookSignatureUnitTest {
                 new RushProperties.Hold(120, HoldStrategy.POSTGRES_CONDITIONAL, 4, true),
                 new RushProperties.Reaper(true, 2000, 200),
                 new RushProperties.Outbox(true, 500, 50, 5),
-                new RushProperties.Admission(SECRET, 300, false),
+                new RushProperties.Admission(ADMISSION_SECRET, 300, false),
                 new RushProperties.Queue(true, 2000, 20),
                 new RushProperties.RateLimit(true, 100, 10),
                 new RushProperties.Security(null, webhookSecret, false, enforce),
@@ -37,7 +38,7 @@ class PaymentWebhookSignatureUnitTest {
     @Test
     void acceptsValidSignatureAndRejectsTamperedOrStalePayloads() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        PaymentWebhookSignatureService svc = new PaymentWebhookSignatureService(props(SECRET, true), clock);
+        PaymentWebhookSignatureService svc = new PaymentWebhookSignatureService(props(WEBHOOK_SECRET, true), clock);
         String body = "{\"reservationId\":\"abc\",\"succeed\":true}";
         String header = svc.sign(NOW.getEpochSecond(), body);
 
@@ -58,9 +59,13 @@ class PaymentWebhookSignatureUnitTest {
     }
 
     @Test
-    void refusesStartupWhenEnforcedWithoutStrongSecret() {
+    void refusesStartupWhenEnforcedWithoutStrongUniqueSecret() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         assertThatThrownBy(() -> new PaymentWebhookSignatureService(props("short", true), clock))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> new PaymentWebhookSignatureService(props("REPLACE_WITH_OPENSSL_RAND_HEX_32", true), clock))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> new PaymentWebhookSignatureService(props(ADMISSION_SECRET, true), clock))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

@@ -54,12 +54,24 @@ class AuthTokenServiceUnitTest {
     }
 
     @Test
-    void refusesPlaceholderSecretsInStrictMode() {
+    void refusesPlaceholderAndReusedSecretsInStrictMode() {
         Clock clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
         assertThatThrownBy(() -> new AuthTokenService(
                 new ObjectMapper(),
                 clock,
                 props("dev-only-change-me-to-a-32-byte-random-secret-key", null, true)
+        )).isInstanceOf(IllegalStateException.class);
+
+        assertThatThrownBy(() -> new AuthTokenService(
+                new ObjectMapper(),
+                clock,
+                props("REPLACE_WITH_OPENSSL_RAND_HEX_32", null, true)
+        )).isInstanceOf(IllegalStateException.class);
+
+        assertThatThrownBy(() -> new AuthTokenService(
+                new ObjectMapper(),
+                clock,
+                props(STRONG_SECRET, STRONG_SECRET, true)
         )).isInstanceOf(IllegalStateException.class);
     }
 
