@@ -1,155 +1,196 @@
-# Rush
+<div align="center">
 
-Live event ticketing and reservation platform built with Java 21, Spring Boot 4.2, PostgreSQL 17, Redis 7, and React 19 / TypeScript. Rush models limited-release drops where many buyers race for the same seats simultaneously, enforcing zero-oversell bookings through PostgreSQL fencing tokens, an atomic Redis waiting room, idempotent simulated checkout, and a transactional outbox worker that issues QR passes.
+<h1>Rush</h1>
 
-**Live demo:** [https://rush.bydhanush.dev](https://rush.bydhanush.dev)
+<p><strong>Discover events, reserve seats, and get your digital ticket.</strong><br/>
+Built to handle many customers booking at once without selling the same seat twice.</p>
 
-> **Interactive demo disclosure:** Payments are **simulated only** — there is no payment processor, no card handling, and no real charges. On the public site, authentication, waiting-room admission, CSRF double-submit protection, HMAC webhook verification, and fail-closed Redis rate limiting are strictly enforced; seeded demo accounts, admin panels, and fault-injection endpoints are disabled. Events shown in the catalog are demo fixtures, not real tickets.
+<p>
+  <a href="https://rush.bydhanush.dev"><strong>Try Live Demo &rarr; https://rush.bydhanush.dev</strong></a>
+</p>
 
-## Screenshots
+<p>
+  <img src="https://img.shields.io/badge/Java-21-007396?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21" />
+  <img src="https://img.shields.io/badge/Spring_Boot-4.2.1-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 4.2.1" />
+  <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
+  <img src="https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis 7" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=111827" alt="React 19" />
+</p>
 
-Guest/public views captured from the Box Office interface (no account identifiers or live ticket QRs shown):
+<p>
+  <a href="#overview">Overview</a> &middot;
+  <a href="#workflow">Workflow</a> &middot;
+  <a href="#features">Features</a> &middot;
+  <a href="#architecture">Architecture</a> &middot;
+  <a href="#verified-benchmarks">Benchmarks</a> &middot;
+  <a href="#api-summary">API</a> &middot;
+  <a href="#local-quickstart">Quickstart</a> &middot;
+  <a href="#documentation">Docs</a>
+</p>
 
-| Event catalog & hero (desktop) | Event detail & strict auth prompt (desktop) | Interactive seat map (mobile) |
-|---|---|---|
-| ![Rush event catalog and marquee hero](docs/images/events-catalog.jpg) | ![Rush event detail page requiring sign-in to pick a seat](docs/images/event-detail-guest.jpg) | ![Rush mobile interactive seat map showing open, held, and sold seats](docs/images/mobile-seat-map.jpg) |
+</div>
 
-## What It Does
+> **Demo disclosure:** Payments are **simulated only** — no real cards are charged, and all events are sample listings. The public demo requires sign-in, queued access, request protection, signed payment callbacks, and strict rate limits. Built-in demo accounts, organizer admin tools, and stress-test controls are turned off publicly.
 
-- **Event discovery & live seat availability:** Responsive catalog with category filters, search, venue detail stubs, and real-time Server-Sent Events (SSE) updates pushed over Nginx/Caddy without buffering.
-- **Virtual waiting room & admission control:** Atomic Redis Lua FIFO queue (`JOIN_SCRIPT` / `PROMOTE_COMMIT_SCRIPT`) issuing HMAC-SHA256 admission tokens bound to `(eventId, userId, exp)` so seat-hold endpoints never get bypassed.
-- **Zero-oversell seat holds:** Three pluggable hold strategies (`POSTGRES_CONDITIONAL`, `POSTGRES_PESSIMISTIC`, `REDIS_GATE_POSTGRES`), all backed by PostgreSQL as the single source of truth with opaque `hold_token` fencing, per-user active hold caps, and automatic expiry reaping.
-- **Idempotent simulated checkout & QR pass issuance:** Browser checkout (`POST /api/demo/checkout`) and server-to-server webhook confirmation (`POST /api/payments/webhook`, HMAC-SHA256 verified in `prod`) write seat state, reservation, payment, and outbox rows inside a single PostgreSQL transaction. A `FOR UPDATE SKIP LOCKED` worker drains outbox rows idempotently (`ON CONFLICT (reservation_id) DO NOTHING`) to issue printable QR passes.
-- **Late-payment refund saga:** If a payment arrives after a hold expired and another buyer reacquired the seat, the fencing check rejects the stale confirmation and atomically records `REFUND_REQUIRED` with a compensating `PAYMENT_REFUND_REQUESTED` outbox event.
-- **Local engineering console:** Available only in local dev mode (`SPRING_PROFILES_ACTIVE` unset / non-`prod`) with live PostgreSQL stats, outbox/ledger/audit inspectors, organizer event creation, and a concurrency lab comparing all three hold strategies.
+<p align="center">
+  <img src="docs/images/events-catalog.jpg" alt="Rush desktop event catalog and marquee hero (guest view)" width="100%" />
+</p>
 
-## Architecture & Request Flow
+## Overview
 
-```mermaid
-flowchart LR
-    Client["Browser / API Client"] -->|HTTPS / TLS 1.3| Gateway["Public HTTPS Gateway (Caddy)"]
-    Gateway -->|"Private network (flush_interval -1, overwrites XFF)"| Nginx["Private Nginx 1.27 (frontend container)"]
-    Nginx -->|"Static /assets + CSP"| SPA["React 19 SPA"]
-    Nginx -->|"/api/* & SSE /stream"| Backend["Spring Boot 4.2 (Java 21 · Virtual Threads)"]
-    Nginx -->|"/actuator/health*"| Backend
-    Nginx -->|"/actuator/prometheus"| Blocked["403 Forbidden"]
-    Backend --> PG["PostgreSQL 17 (Source of Truth · hold_token fencing · Outbox)"]
-    Backend --> Redis["Redis 7 (AOF · Waiting Room · Rate Limits · Revocation · Seat Gate)"]
-```
+When a popular event opens, hundreds of people can try to grab the same seat at the same moment. Without careful coordination, basic booking apps can accidentally sell a seat twice, slow down under sudden traffic spikes, or send duplicate tickets when a payment message is retried.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the seat state machine, database invariants, waiting-room Lua scripts, CSRF/cookie security model, and failure-recovery semantics.
+**Rush** handles that busy rush by keeping a single trusted record of every seat in **PostgreSQL 17** while using **Redis 7** to manage waiting-room traffic and fast checks. Each temporary hold uses its own unique token so a late or outdated payment cannot claim a seat after someone else has reserved it. Ticket creation runs through a retryable background queue so duplicate payment updates do not create duplicate passes in tested crash and replay cases.
+
+## Workflow
+
+1. **Browse** — Explore events by category, search by name, and see live seat counts update automatically.
+2. **Wait your turn** — During busy drops, join the virtual waiting room in first-come order to receive a short-lived pass to enter booking.
+3. **Hold a seat** — Choose an open seat on desktop or mobile to reserve it temporarily while you check out. Expired holds are released automatically.
+4. **Confirm & get your ticket** — Finish the simulated checkout (or send a signed payment update). Your seat is confirmed and a digital QR ticket is issued reliably, even if a request is retried.
+
+| Event detail & strict auth gate (desktop) | Interactive seat map (mobile) |
+|---|---|
+| <img src="docs/images/event-detail-guest.jpg" alt="Rush event detail view prompting guest sign-in" width="100%" /> | <img src="docs/images/mobile-seat-map.jpg" alt="Rush mobile seat map showing open, held, and sold seats" width="260" /> |
+
+*Sanitized guest/non-account screenshots only; no user emails or live ticket QR codes are shown.*
+
+## Features
+
+- **Preventing double bookings:** Checks seat availability in a single step so only one buyer wins a contested seat in tested bursts, limits how many active holds one account can keep, and automatically frees expired holds. (See [Architecture](#architecture) for database rules and hold strategies.)
+- **Queued access & live seat maps:** Lets shoppers enter busy events through an ordered virtual waiting room, verifies each shopper's short-lived entry pass before booking, and streams seat updates live so pages stay current without constant refreshing.
+- **Simulated checkout & reliable retries:** Supports safe demo checkout and signed payment callbacks, retries ticket creation safely after interruptions, avoids duplicate passes on repeated requests, and flags late payments on expired holds for refund.
+- **Account safety & local tools:** Uses hashed passwords, protected cookie sessions with sign-out revocation, request-origin checks, activity logs, and local-only organizer and load-simulation dashboards.
 
 ## Stack
 
-- **Backend:** Java 21, Spring Boot 4.2.1, Spring MVC (virtual threads), JDBC/JPA, Flyway (`V1`–`V5`), Micrometer Prometheus
-- **Data:** PostgreSQL 17 (authoritative source of truth), Redis 7 (`appendonly yes`, `noeviction`)
-- **Frontend:** React 19, TypeScript, Vite 6, Recharts, `qrcode.react`, Playwright E2E
-- **Infrastructure:** Docker Compose (BuildKit cache mounts), Nginx 1.27, Caddy 2
-- **Load & Failure Tooling:** `loadtest/run-benchmark.mjs`, `loadtest/run-isolated-sustained.mjs`, `loadtest/verify-failure-recovery.mjs`, `loadtest/rush-benchmark.js` (k6)
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React 19, TypeScript 5.8, Vite 6, Recharts, `qrcode.react`, Playwright |
+| **Backend** | Java 21 (virtual threads), Spring Boot 4.2.1, Spring MVC, JDBC/JPA, Flyway (`V1`–`V5`), Micrometer |
+| **Data & Queue** | PostgreSQL 17 (source of truth), Redis 7 (`appendonly yes`, `noeviction`, Lua scripts) |
+| **Edge & Ops** | Docker Compose (BuildKit cache), Nginx 1.27, Caddy 2, Prometheus, Grafana |
+| **Load & QA** | Node.js runners (`loadtest/*.mjs`), k6 script (`loadtest/rush-benchmark.js`), Testcontainers |
 
-## Engineering Case Study: Measured Evidence
+## Architecture
 
-All benchmark and recovery numbers below were measured on an **isolated single-host local Docker stack on a laptop** (`win32`, 12 logical CPUs, `15.71 GiB` RAM, Node.js `v26.10.0`, Java 21 virtual threads, PostgreSQL 17, Redis 7, HikariCP pool `30`). **These are not production capacity benchmarks.** Raw audited artifacts live in [docs/evidence/](docs/evidence/README.md).
+```mermaid
+flowchart LR
+    U["Browser / API Client"] -->|HTTPS / TLS| C["Caddy 2 Edge"]
+    C -->|"flush_interval -1"| N["Nginx 1.27 (SPA + Proxy)"]
+    N -->|"/assets"| SPA["React 19 SPA"]
+    N -->|"/api/* & SSE"| API["Spring Boot 4.2 (Java 21)"]
+    N -->|"/actuator/prometheus"| X["403 Forbidden"]
+    API --> PG["PostgreSQL 17 (Source of Truth)"]
+    API --> R["Redis 7 (Queue · Limits · Revocation · Gate)"]
+```
 
-### Burst Contention vs. Sustained Completed Bookings
+```mermaid
+sequenceDiagram
+    participant U as Buyer
+    participant Q as Redis Queue
+    participant A as Spring Boot API
+    participant P as PostgreSQL 17
+    participant W as Outbox Worker
+    U->>Q: POST /queue/join (Lua FIFO)
+    Q-->>U: HMAC admission token
+    U->>A: POST /reservations/holds
+    A->>P: Conditional UPDATE + hold_token
+    P-->>U: 201 HELD (or 409 conflict)
+    U->>A: Checkout / Signed Webhook
+    A->>P: Tx: BOOKED + PAYMENT + OUTBOX(PENDING)
+    Note over A,P: Expired/stale hold_token -> REFUND_REQUIRED
+    W->>P: FOR UPDATE SKIP LOCKED -> QR Ticket
+```
 
-Keep hold-attempt rejection rates strictly separate from completed booking throughput:
+## Project Structure
 
-| Workload | Metric | Measured Result | Exact Meaning |
+```text
+Rush/
+├── backend/              # Spring Boot 4.2 API, Flyway V1-V5, Testcontainers suite
+│   └── src/main/java/com/rush/
+│       ├── auth/         # Cookie/Bearer auth, CSRF, revocation, PBKDF2
+│       ├── queue/        # Redis Lua waiting room, admission tokens, rate limits
+│       ├── reservation/  # Hold strategies, Redis gate, idempotency, reaper
+│       ├── payment/      # Simulated checkout & HMAC webhook confirmation
+│       ├── outbox/       # SKIP LOCKED worker for QR issuance & refunds
+│       ├── stream/       # Bounded SSE hub + Redis Pub/Sub bridge
+│       └── ops/          # Local stats, ledger, and audit inspectors
+├── frontend/             # React 19 SPA, Nginx config, unit & Playwright E2E tests
+├── loadtest/             # Burst, sustained, failure-recovery, and k6 scripts
+├── monitoring/           # Prometheus scrape config & Grafana provisioning
+├── deploy/               # Caddy edge config, release script, mocked release tests
+└── docs/                 # Architecture, benchmarks, deployment, evidence, images
+```
+
+## Verified Benchmarks
+
+Measured on an **isolated single-host laptop Docker stack** (`win32`, 12 logical CPUs, `15.71 GiB` RAM, loopback, HikariCP pool `30`). **These are laptop results, not production capacity.** Raw artifacts live in [docs/evidence/](docs/evidence/README.md).
+
+| Workload | Metric | Result | Exact Meaning |
 |---|---|---|---|
-| **Hot-seat synchronized burst** (`250` VUs, 1 seat, `REDIS_GATE_POSTGRES`) | Hold attempts/sec | **1,830.22 req/s** (`116.25 ms` P95) | **`1` winning hold + `249` expected `409` conflicts** — **NOT** successful bookings/sec |
-| **Stampede burst** (`250` VUs, 100 seats, `REDIS_GATE_POSTGRES`) | Hold attempts/sec | **1,309.84 req/s** (`174.64 ms` P95) | `100` winning holds + `150` expected `409` conflicts, `0` oversells |
-| **Sustained mixed workload** (`24` VUs, 36.5–37.0s, 2×480-seat events) | Completed simulated bookings/sec | **6.78–6.80 bookings/s** (`248–251` completed) | Rate-paced end-to-end simulated bookings (`65%` hold+release / `25%` hot window / `10%` checkout), `0` oversells, exact ticket match after outbox drain |
-| **Sustained hot-seat offload** (`24` VUs, 30s, `192` offered req/s) | DB pressure reduction | Hikari active **`1`** vs `8–11`; PG commits **`167`** vs `321–323` (`~48%` lower) | `REDIS_GATE_POSTGRES` shed `5,759` expected `409` conflicts at Redis (`10.58 ms` P95 vs `15.33–17.40 ms` DB-only) |
+| **Hot-seat burst** (`250` VUs, 1 seat, `REDIS_GATE_POSTGRES`) | Hold attempts/sec | **1,830.22 req/s** (`116.25 ms` P95) | `1` win + `249` expected `409` conflicts — **not** bookings/sec |
+| **Stampede burst** (`250` VUs, 100 seats, `REDIS_GATE_POSTGRES`) | Hold attempts/sec | **1,309.84 req/s** (`174.64 ms` P95) | `100` wins + `150` expected `409` conflicts, `0` oversells |
+| **Sustained mixed** (`24` VUs, ~37s, 2&times;480-seat events) | Completed bookings/sec | **6.78–6.80/s** (`248–251` total) | Rate-paced simulated bookings (`65%` hold+release, `25%` hot, `10%` checkout) |
+| **Sustained hot-seat** (`24` VUs, 30s, `192` offered req/s) | DB offload | Hikari **`1`** vs `8–11`; PG commits **`167`** vs `321–323` | `5,759` expected `409`s shed at Redis (`10.58 ms` P95 vs `15.33–17.40 ms`) |
 
-Across all 12 burst runs and all 12 sustained runs: **0 oversold seats, 0 unexpected errors, 0 PostgreSQL deadlocks.** Full tables, latency outliers (`~2.1s` max tail disclosure), methodology, and reproduction commands are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+All 12 burst and 12 sustained runs recorded **0 oversells, 0 unexpected errors, and 0 PostgreSQL deadlocks**. Occasional `~2.1s` max tail outliers occurred on the shared laptop host while P99 stayed `9.6–41.3 ms` (`102.5 ms` on 24-VU conditional mixed).
 
-### Failure Recovery Verification (Isolated Containers)
+**Failure recovery boundaries** ([`failure-recovery-2026-12-26.json`](docs/evidence/failure-recovery-2026-12-26.json)):
+- **Redis outage:** Strict profile fails closed (`503`); AOF queue entry survived restart (`395 ms` recovery). Degraded seat gate fell back to PostgreSQL (`1` win / `19` conflicts, `0` oversells, `1.19 s` recovery).
+- **Backend `SIGKILL` post-commit:** Controlled boundary with outbox polling paused — replacement container reached readiness in `7.23 s` and drained the pending ticket outbox in `7.61 s` (does not claim kernel-panic or disk-corruption resilience).
+- **Duplicate & late webhooks:** `10/10` same-key and `5/5` same-`providerPaymentId` replays returned `200 replayed=true`; tampered/expired signatures returned `401`; conflicting payload returned `422`; late expired-hold payment transitioned `REFUND_REQUIRED` &rarr; `REFUNDED`.
 
-Executed via [`loadtest/verify-failure-recovery.mjs`](loadtest/verify-failure-recovery.mjs) ([`docs/evidence/failure-recovery-2026-12-26.json`](docs/evidence/failure-recovery-2026-12-26.json)):
+### Verification Status
 
-- **Strict Redis outage:** `/actuator/health` returned `503 DOWN`; auth/login, session revocation, and queue routes failed closed (`503`). AOF-persisted waiting-room entry survived restart; recovered in **`395.24 ms`** after `docker start`.
-- **Degraded Redis outage (`REDIS_GATE_POSTGRES`):** 20 concurrent hot-seat contenders fell back cleanly to PostgreSQL with **`1` win (`201`), `19` conflicts (`409`), `0` errors, `0` oversells**; recovered in **`1,187.98 ms`**.
-- **Backend `SIGKILL` at controlled post-commit boundary:** After a committed payment wrote `outbox_events=PENDING` (with outbox polling disabled on container A), `docker kill` terminated container A; replacement container B reached readiness in **`7,230.76 ms`** and drained the outbox (`PUBLISHED`, `tickets=1`, `payments=1`) in **`7,613.50 ms`**.
-- **Concurrent signed duplicate webhooks:** `10/10` same-`Idempotency-Key` and `5/5` different-key / same-`providerPaymentId` replays returned `200 replayed=true`; tampered/expired signatures returned `401`; conflicting payload returned `422`.
-- **Expired hold & late-payment refund saga:** Redis gate cleaned up after reap (`2,200 ms` lag); late User A payment transitioned `REFUND_REQUIRED` -> `REFUNDED` while User B kept the sole ticket.
-
-## Test Verification Matrix
-
-| Suite | Count / Scope | Status |
+| Check | Scope | Status |
 |---|---|---|
-| Backend unit + Testcontainers integration (`cd backend; ./mvnw -B -ntp test`) | **61** tests | Passed (61/61, 0 failed, 0 errors, 0 skipped) |
-| Frontend unit tests (`cd frontend; npm test`) | **15** tests | Passed (15/15, `node --test`) |
-| Frontend typecheck & production build (`npm run typecheck`, `npm run build`) | TypeScript + Vite bundle | Passed |
-| Compose & CI/CD checks (`docker compose config`, YAML, `bash -n`, mocked `deploy/release.sh`) | 3 Compose files, 2 workflows, 7 harness tests | Passed |
-| Browser E2E (`npm run test:e2e:local` + `npm run test:e2e:strict`) | **9** tests (`7` desktop + `1` mobile + `1` strict TLS edge) | Verified locally on constrained `1.00 vCPU / 496 MiB` stack |
-| Live public E2E (`https://rush.bydhanush.dev`) | **1** simulated checkout + QR ticket issuance | Verified on live site prior to release prep (not re-run) |
-| GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) | YAML validated locally | **Not yet executed remotely on GitHub** |
-| Human usability testing | — | **Not yet conducted** |
+| Backend unit + Testcontainers | **61** tests (`./mvnw -B -ntp test`) | Passed previously (61/61) |
+| Frontend unit + build | **15** tests (`node --test`), `tsc`, `vite build` | Passed previously (15/15) |
+| Browser E2E (local) | **9** Playwright tests (7 desktop, 1 mobile, 1 strict TLS edge) | Passed previously |
+| Live public E2E | **1** simulated checkout + QR ticket on live demo | Passed previously |
+| Release script harness | **11** mocked tests (`deploy/test-release.sh`) | Passed previously (11/11) |
+| Remote GitHub Actions CI | `.github/workflows/ci.yml` | **Not yet run remotely** |
+| Human usability testing | Real-user study | **Not yet conducted** |
+
+## API Summary
+
+| Domain | Endpoints | Notes |
+|---|---|---|
+| **Auth** | `POST /api/auth/register`, `login`, `logout`, `GET /me` | Cookie (`HttpOnly`) or Bearer token + CSRF |
+| **Catalog & Live** | `GET /api/events`, `/{id}`, `/{id}/seats`, `/{id}/stream` | Paginated catalog + unbuffered SSE |
+| **Waiting Room** | `POST /api/events/{id}/queue/join`, `GET /status`, `/stats` | Atomic Lua FIFO + HMAC admission token |
+| **Holds & Tickets** | `POST /api/reservations/holds`, `/{id}/release`, `GET /api/tickets` | Fenced `hold_token` + per-user caps |
+| **Payments** | `POST /api/demo/checkout`, `POST /api/payments/webhook` | Simulated checkout / HMAC-signed webhook |
+| **Ops (Admin/Local)** | `/api/ops/**`, `/api/simulations/**`, `GET /actuator/health` | Metrics endpoint blocked at edge (`403`) |
 
 ## Local Quickstart
 
-Prerequisite: Docker Engine with Docker Compose and BuildKit enabled.
+Requires Docker Engine with Docker Compose and BuildKit enabled.
 
 ```bash
-# Start full local dev stack (PostgreSQL 17, Redis 7, Backend, Nginx/React, Prometheus, Grafana)
 docker compose --profile full up -d --build
 ```
 
-On PowerShell, if host port `5432` is already bound:
+If host port `5432` is already bound (PowerShell):
 
 ```powershell
-$env:POSTGRES_PORT = "5433"
-docker compose --profile full up -d --build
+$env:POSTGRES_PORT = "5433"; docker compose --profile full up -d --build
 ```
 
-Local loopback-only endpoints (`127.0.0.1`):
-- **App (Catalog, Seat Map, Tickets, Console):** `http://localhost:3000`
-- **Backend Health:** `http://localhost:8080/actuator/health`
-- **Prometheus:** `http://localhost:9090`
-- **Grafana:** `http://localhost:3001` (`admin` / `rush_local_grafana_change_me` default; override via `GRAFANA_ADMIN_PASSWORD`)
+Loopback endpoints (`127.0.0.1`): App `http://localhost:3000` &middot; Backend health `http://localhost:8080/actuator/health` &middot; Prometheus `http://localhost:9090` &middot; Grafana `http://localhost:3001` (override `GRAFANA_ADMIN_PASSWORD`).
 
-For source-level development:
+For source development, start dependencies with `docker compose up -d`, then run `cd backend && ./mvnw spring-boot:run` and `cd frontend && npm install && npm run dev` (Vite port `5173`).
 
-```bash
-docker compose up -d          # PostgreSQL 17 & Redis 7
-cd backend && ./mvnw spring-boot:run   # or .\mvnw.cmd on Windows
-cd frontend && npm install && npm run dev
-```
-
-### Local Dev vs. Live Public Mode
-
-| Setting | Local Dev ([`docker-compose.yml`](docker-compose.yml)) | Live Public Demo ([`docker-compose.vps-small.yml`](docker-compose.vps-small.yml)) |
+| Mode | Seeded Accounts & Ops Console | Security Enforcement |
 |---|---|---|
-| Seeded demo accounts (`organizer@rush.local`, `attendee@rush.local`) | Enabled (`rush.seed-demo-users=true`) | **Disabled** (register your own account) |
-| Admin / Chaos Lab / fault injection | Enabled (`rush.chaos.enabled=true`) | **Disabled** (locked by `ProductionSecurityGuard`) |
-| Auth, admission queue, CSRF, HMAC webhooks, fail-closed RL | Relaxed for local tests/benchmarks | **Strictly enforced** (`SPRING_PROFILES_ACTIVE=prod`) |
-| Simulated browser checkout (`POST /api/demo/checkout`) | Enabled (no real charges) | Enabled (authenticated, rate-limited, no real charges) |
-| Resource cap | Unconstrained laptop default | **`496 MiB` hard cap** (`320` backend / `96` PG / `48` Redis / `32` frontend) |
-
-Local dev-only seeded accounts (never exist on the public site):
-- `ADMIN`: `organizer@rush.local` / `organizer123`
-- `USER`: `attendee@rush.local` / `rush1234`
-
-## Live Operational Configuration
-
-The public deployment at [https://rush.bydhanush.dev](https://rush.bydhanush.dev) runs on a constrained compact profile documented in [docs/VPS_SMALL_RUNBOOK.md](docs/VPS_SMALL_RUNBOOK.md):
-
-- **Isolation:** Public HTTPS gateway (Caddy, ports `80`/`443`) forwards over a private network to an isolated 4-container Rush app stack with no direct public database, Redis, or backend ports.
-- **Hard memory cap:** `496 MiB` total (`memswap_limit == mem_limit`, zero swap reliance), tuned for low-traffic portfolio demo usage — not production load.
-- **Backups:** Daily PostgreSQL `pg_dump` backups stored on the same host with **14-day retention**.
-- **CI/CD posture:** Remote CI has not run yet (no Git remote configured). A disabled-by-default GHCR publish and guarded release workflow is prepared in [`.github/workflows/cd.yml`](.github/workflows/cd.yml) with setup instructions in [docs/CI_CD_SETUP.md](docs/CI_CD_SETUP.md).
-- **Known limits:** Simulated payments only; single-node PostgreSQL 17 and Redis 7 (no HA failover); same-host backups (no offsite replication yet); no production load benchmarks; no human usability testing yet.
+| **Local dev** (`docker-compose.yml`) | Enabled (`organizer@rush.local`, `attendee@rush.local`) | Relaxed defaults for tests/benchmarks |
+| **Public demo** (`SPRING_PROFILES_ACTIVE=prod`) | **Disabled** (register your own account) | Auth, admission queue, CSRF, HMAC webhooks, fail-closed limits |
 
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — seat state machine, DB invariants, waiting-room atomicity, failure recovery
-- [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — full burst and sustained benchmark methodology, raw tables, tradeoffs, caveats
-- [docs/evidence/README.md](docs/evidence/README.md) — audited raw benchmark and failure-recovery JSON/CSV evidence
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — standard VPS production guide, backup/restore, rollback, troubleshooting
-- [docs/VPS_SMALL_RUNBOOK.md](docs/VPS_SMALL_RUNBOOK.md) — compact `496 MiB` deployment profile and resource budget
-- [docs/CI_CD_SETUP.md](docs/CI_CD_SETUP.md) — future GHCR publish & guarded deploy setup (disabled by default)
-- [docs/INTERVIEW_DEMO_SCRIPT.md](docs/INTERVIEW_DEMO_SCRIPT.md) — 5-minute walkthrough script
-- [SECURITY.md](SECURITY.md) — security checklist and control inventory
-- [CONTRIBUTING.md](CONTRIBUTING.md) — developer workflow and verification commands
-- [DESIGN.md](DESIGN.md) — visual design system and accessibility tokens
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — seat state machine, DB invariants, waiting room, failure recovery
+- [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — burst & sustained methodology, raw tables, tradeoffs, caveats
+- [docs/evidence/README.md](docs/evidence/README.md) — audited JSON/CSV benchmark & recovery snapshots
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — generic Compose deployment, backup/restore, troubleshooting
+- [SECURITY.md](SECURITY.md) — production security checklist and built-in control inventory

@@ -10,8 +10,6 @@ name: Rush Release & Deploy (Disabled by Default)
 # - `deploy-production` runs ONLY when repository variable ENABLE_PRODUCTION_DEPLOY == 'true'
 #   and after manual/environment approval inside the protected `production` environment.
 #   Note: split-VPS gateway forced-command SSH forwarding is NOT implemented yet.
-#
-# See docs/CI_CD_SETUP.md for required variables, secrets, GHCR auth limits, and future SSH design.
 
 on:
   workflow_run:
