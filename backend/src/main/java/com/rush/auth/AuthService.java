@@ -96,5 +96,9 @@ public class AuthService {
         return new UserView(c.sub(), c.email(), c.name(), c.role());
     }
 
+    public void logout(String authorizationHeader) {
+        tokenService.revoke(authorizationHeader);
+    }
+
     private record UserRow(UUID id, String email, String displayName, String passwordHash, String role) {}
 }

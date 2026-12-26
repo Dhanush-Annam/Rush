@@ -27,10 +27,22 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       timeout: 2s
+  servlet:
+    multipart:
+      enabled: false
+  mvc:
+    async:
+      request-timeout: ${RUSH_ASYNC_TIMEOUT_MS:310000}
 
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  max-http-request-header-size: 16KB
+  tomcat:
+    connection-timeout: 15s
+    max-connections: ${TOMCAT_MAX_CONNECTIONS:2000}
+    max-http-form-post-size: 64KB
+    max-swallow-size: 64KB
   error:
     include-stacktrace: never
     include-message: never
@@ -82,6 +94,8 @@ rush:
     auto-promote-enabled: ${RUSH_QUEUE_AUTO_PROMOTE:true}
     promote-interval-ms: ${RUSH_QUEUE_PROMOTE_INTERVAL_MS:2000}
     promote-batch-size: ${RUSH_QUEUE_PROMOTE_BATCH_SIZE:20}
+    max-size-per-event: ${RUSH_QUEUE_MAX_SIZE_PER_EVENT:5000}
+    key-ttl-seconds: ${RUSH_QUEUE_KEY_TTL_SECONDS:86400}
   rate-limit:
     enabled: ${RUSH_RATE_LIMIT_ENABLED:true}
     max-requests: ${RUSH_RATE_LIMIT_MAX_REQUESTS:100}
@@ -91,8 +105,27 @@ rush:
     webhook-secret: ${RUSH_WEBHOOK_SECRET:}
     enforce-auth: ${RUSH_ENFORCE_AUTH:false}
     enforce-webhook-signature: ${RUSH_ENFORCE_WEBHOOK_SIGNATURE:false}
+    rate-limit-fail-closed: ${RUSH_RATE_LIMIT_FAIL_CLOSED:false}
+    trusted-proxies: ${RUSH_TRUSTED_PROXIES:}
+    session-ttl-seconds: ${RUSH_SESSION_TTL_SECONDS:7200}
+    cookie-secure: ${RUSH_COOKIE_SECURE:false}
+  sse:
+    enabled: ${RUSH_SSE_ENABLED:true}
+    max-connections: ${RUSH_SSE_MAX_CONNECTIONS:500}
+    max-connections-per-ip: ${RUSH_SSE_MAX_PER_IP:20}
+    max-connections-per-event: ${RUSH_SSE_MAX_PER_EVENT:200}
+    max-tracked-events: ${RUSH_SSE_MAX_TRACKED_EVENTS:200}
+    emitter-timeout-ms: ${RUSH_SSE_EMITTER_TIMEOUT_MS:300000}
+    heartbeat-interval-ms: ${RUSH_SSE_HEARTBEAT_MS:15000}
+    connect-rate-limit-max: ${RUSH_SSE_CONNECT_RL_MAX:30}
+    connect-rate-limit-window-seconds: ${RUSH_SSE_CONNECT_RL_WINDOW_S:10}
+    max-pending-events-per-client: ${RUSH_SSE_MAX_PENDING_PER_CLIENT:32}
+    dispatch-threads: ${RUSH_SSE_DISPATCH_THREADS:4}
+    dispatch-queue-capacity: ${RUSH_SSE_DISPATCH_QUEUE:512}
   chaos:
     enabled: ${RUSH_CHAOS_ENABLED:true}
+  demo-checkout:
+    enabled: ${RUSH_DEMO_CHECKOUT_ENABLED:true}
   cors:
     allowed-origin-patterns:
       - "http://localhost:*"

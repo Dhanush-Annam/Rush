@@ -52,4 +52,12 @@ public class ApiException extends RuntimeException {
     public static ApiException internalError(String code, String message) {
         return new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, code, message);
     }
+
+    public static ApiException serviceUnavailable(String code, String message) {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, code, message);
+    }
+
+    public static ApiException payloadTooLarge(String code, String message) {
+        return new ApiException(HttpStatus.CONTENT_TOO_LARGE, code, message);
+    }
 }

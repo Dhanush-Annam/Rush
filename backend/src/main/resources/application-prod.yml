@@ -1,7 +1,12 @@
 # Production profile — strict security, admission control, and structured JSON logging.
 # Activate with: SPRING_PROFILES_ACTIVE=prod
-# Required env vars: RUSH_ADMISSION_SECRET (>=32 chars), RUSH_WEBHOOK_SECRET (>=32 chars),
-#                    RUSH_CORS_ORIGINS, DATABASE_URL, POSTGRES_USER, POSTGRES_PASSWORD, REDIS_HOST
+# Required env vars: RUSH_ADMISSION_SECRET (>=32 chars, unique), RUSH_SESSION_SECRET (>=32 chars, unique),
+#                    RUSH_WEBHOOK_SECRET (>=32 chars, unique), RUSH_CORS_ORIGINS (https://...),
+#                    DATABASE_URL, POSTGRES_USER, POSTGRES_PASSWORD, REDIS_HOST
+server:
+  tomcat:
+    max-connections: ${TOMCAT_MAX_CONNECTIONS:1000}
+
 rush:
   seed-demo-users: false
   admission:
@@ -9,8 +14,26 @@ rush:
   security:
     enforce-auth: true
     enforce-webhook-signature: true
+    rate-limit-fail-closed: true
+    session-ttl-seconds: ${RUSH_SESSION_TTL_SECONDS:3600}
+    cookie-secure: ${RUSH_COOKIE_SECURE:true}
+  sse:
+    enabled: true
+    max-connections: ${RUSH_SSE_MAX_CONNECTIONS:200}
+    max-connections-per-ip: ${RUSH_SSE_MAX_PER_IP:10}
+    max-connections-per-event: ${RUSH_SSE_MAX_PER_EVENT:100}
+    max-tracked-events: ${RUSH_SSE_MAX_TRACKED_EVENTS:100}
+    emitter-timeout-ms: ${RUSH_SSE_EMITTER_TIMEOUT_MS:300000}
+    heartbeat-interval-ms: ${RUSH_SSE_HEARTBEAT_MS:15000}
+    connect-rate-limit-max: ${RUSH_SSE_CONNECT_RL_MAX:20}
+    connect-rate-limit-window-seconds: ${RUSH_SSE_CONNECT_RL_WINDOW_S:10}
+    max-pending-events-per-client: ${RUSH_SSE_MAX_PENDING_PER_CLIENT:32}
+    dispatch-threads: ${RUSH_SSE_DISPATCH_THREADS:4}
+    dispatch-queue-capacity: ${RUSH_SSE_DISPATCH_QUEUE:256}
   chaos:
     enabled: false
+  demo-checkout:
+    enabled: ${RUSH_DEMO_CHECKOUT_ENABLED:true}
   rate-limit:
     enabled: true
     max-requests: 30

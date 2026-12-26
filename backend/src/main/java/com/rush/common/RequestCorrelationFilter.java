@@ -12,10 +12,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
- * Propagates or generates X-Request-Id for every HTTP request and attaches it to SLF4J MDC
- * for end-to-end log correlation across concurrency bursts.
+ * Propagates or generates a sanitized X-Request-Id for every HTTP request and attaches it
+ * to SLF4J MDC for end-to-end log correlation across concurrency bursts.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -23,14 +24,16 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Request-Id";
     public static final String MDC_KEY = "requestId";
+    private static final Pattern SAFE_REQUEST_ID = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String incoming = request.getHeader(HEADER);
-        String requestId = (incoming != null && !incoming.isBlank() && incoming.length() <= 64)
-                ? incoming.trim()
+        String trimmed = incoming == null ? "" : incoming.trim();
+        String requestId = SAFE_REQUEST_ID.matcher(trimmed).matches()
+                ? trimmed
                 : UUID.randomUUID().toString();
         MDC.put(MDC_KEY, requestId);
         response.setHeader(HEADER, requestId);

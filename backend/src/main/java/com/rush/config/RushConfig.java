@@ -31,8 +31,9 @@ public class RushConfig implements WebMvcConfigurer {
         registry.addMapping("/api/**")
                 .allowedOriginPatterns(origins)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                .allowedHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-Admission-Token", "X-Request-Id", "X-Rush-Signature")
+                .allowedHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-Admission-Token", "X-Request-Id", "X-Rush-Signature", "X-CSRF-Token")
                 .exposedHeaders("X-Request-Id", "X-RateLimit-Remaining")
+                .allowCredentials(true)
                 .maxAge(3600);
     }
 }
