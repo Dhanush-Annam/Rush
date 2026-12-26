@@ -1,17 +1,19 @@
 export function getEventImageUrl(slug?: string, category?: string): string {
   if (slug) {
-    if (slug.includes('city-lights')) return '/images/hero-festival.jpg';
+    if (slug.includes('city-lights') || slug.includes('festival')) {
+      return '/images/hero-festival.jpg';
+    }
     if (slug.includes('arena')) return '/images/concert-arena.jpg';
-    if (slug.includes('rooftop') || slug.includes('terrace') || slug.includes('indie')) {
+    if (slug.includes('acoustic') || slug.includes('sunset') || slug.includes('rooftop') || slug.includes('terrace')) {
       return '/images/concert-rooftop.jpg';
     }
-    if (slug.includes('t20') || slug.includes('cricket') || slug.includes('pavilion')) {
+    if (slug.includes('t20') || slug.includes('riverside') || slug.includes('cricket') || slug.includes('stadium')) {
       return '/images/sports-stadium.jpg';
     }
-    if (slug.includes('workshop') || slug.includes('creative-design')) {
+    if (slug.includes('design') || slug.includes('workshop') || slug.includes('studio') || slug.includes('photo')) {
       return '/images/workshop-studio.jpg';
     }
-    if (slug.includes('summit') || slug.includes('systems')) {
+    if (slug.includes('summit') || slug.includes('futuremakers') || slug.includes('conference')) {
       return '/images/conference-summit.jpg';
     }
   }

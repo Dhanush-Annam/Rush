@@ -24,6 +24,7 @@ import { OrganizerView } from './components/OrganizerView';
 import { TicketsView } from './components/TicketsView';
 import { VenueBookingView } from './components/VenueBookingView';
 import { buildPath, parseRoute } from './router';
+import { selectFeaturedEvent } from './eventCopy';
 import type {
   AppView,
   EventMetricsSnapshot,
@@ -119,10 +120,7 @@ export function App() {
       if (overview) setStats(overview);
       setSelectedEventId((prev) => {
         if (prev && list.some((e) => e.id === prev)) return prev;
-        const flagship =
-          list.find((e) => e.slug === 'city-lights-live') ??
-          list.find((e) => e.status === 'LIVE') ??
-          list[0];
+        const flagship = selectFeaturedEvent(list);
         return flagship?.id || '';
       });
     } catch (err) {

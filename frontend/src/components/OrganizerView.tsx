@@ -226,7 +226,7 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Annual CTF Finals 2027"
+                placeholder="Summer Jazz Night 2027"
               />
             </div>
             <div className="field">
@@ -248,6 +248,7 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
                 <option value="FESTIVAL">Festival</option>
                 <option value="SPORTS">Sports</option>
                 <option value="WORKSHOP">Workshop</option>
+                <option value="CONFERENCE">Conference</option>
               </select>
             </div>
             <div className="field">

@@ -7,21 +7,31 @@ import type { EventSummary } from './types';
  */
 const DEMO_FIXTURE_COPY: Record<string, string> = {
   'city-lights-live':
-    'An open-air evening of indie and electronic live sets at the amphitheatre. Reserve your exact seat and keep your digital pass ready for entry.',
+    'An open-air evening showcase featuring live music sets under the stars. Reserve your exact seat and keep your digital pass ready for entry.',
   'creative-design-workshop':
-    'Hands-on layout and digital media workshop hosted by a community arts studio. Free registration with limited seating.',
+    'Hands-on layout, typography, and digital media workshop hosted by a community arts studio. Free registration with limited seating.',
   'riverside-t20-night':
-    'Evening T20 match seating in North Pavilion Block A at Riverside Stadium. Pick your exact row and seat before they fill up.',
+    'Evening T20 match seating in the North Pavilion at Riverside Stadium. Pick your exact row and seat before they fill up.',
   'sunset-acoustic-sessions':
-    'An intimate sunset acoustic set for 64 seated guests overlooking Westside. Pick your spot and receive a scannable pass after checkout.',
+    'An intimate sunset acoustic session for 64 seated guests at Skyline Terrace. Pick your spot and receive a scannable pass after checkout.',
   'rush-arena-100':
-    '100-seat showcase arena event. This demo fixture is currently sold out — you can still inspect the seating chart layout.',
+    '100-seat showcase arena demo event. When sold out, you can still inspect the full seating chart layout.',
   'futuremakers-tech-summit':
-    'Single-track engineering conference covering consensus, storage engines, latency control, and reliable payment workflows.',
+    'Single-track conference covering practical software architecture, reliable systems, and modern product engineering.',
 };
 
 export function isKnownDemoFixture(slug?: string): boolean {
   return Boolean(slug && Object.prototype.hasOwnProperty.call(DEMO_FIXTURE_COPY, slug));
+}
+
+export function selectFeaturedEvent<T extends Pick<EventSummary, 'category' | 'status' | 'startsAt'>>(
+  events: T[],
+): T | undefined {
+  return (
+    events.find((e) => e.category === 'FESTIVAL' && e.status === 'LIVE') ??
+    events.find((e) => e.status === 'LIVE') ??
+    events[0]
+  );
 }
 
 export function getConsumerEventDescription(event: Pick<EventSummary, 'slug' | 'description'>): string {

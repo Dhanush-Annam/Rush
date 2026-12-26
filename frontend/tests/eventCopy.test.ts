@@ -7,6 +7,7 @@ import {
   getConsumerEventDescription,
   getDateLockupParts,
   isKnownDemoFixture,
+  selectFeaturedEvent,
 } from '../src/eventCopy.ts';
 
 test('getConsumerEventDescription replaces known synthetic fixture copy without jargon', () => {
@@ -14,15 +15,24 @@ test('getConsumerEventDescription replaces known synthetic fixture copy without 
     slug: 'city-lights-live',
     description: 'Strict per-user hold cap and virtual waiting room active during drops.',
   });
-  assert.doesNotMatch(copy, /strict per-user hold cap|seat fencing|stampede|chaos/i);
+  assert.doesNotMatch(copy, /strict per-user hold cap|seat fencing|stampede|chaos|college|campus|university/i);
+  assert.match(copy, /open-air evening showcase/i);
   assert.equal(isKnownDemoFixture('city-lights-live'), true);
+
+  const workshop = getConsumerEventDescription({
+    slug: 'creative-design-workshop',
+    description: 'Legacy workshop description.',
+  });
+  assert.doesNotMatch(workshop, /exploitation|ctf|college|campus|university/i);
+  assert.match(workshop, /community arts studio/i);
+  assert.equal(isKnownDemoFixture('creative-design-workshop'), true);
 
   const arena = getConsumerEventDescription({
     slug: 'rush-arena-100',
     description: 'High-contention 100-seat arena layout calibrated for 1,000-VU stampede.',
   });
   assert.doesNotMatch(arena, /1,000-VU|stampede|hot-seat|chaos/i);
-  assert.match(arena, /demo fixture|sold out/i);
+  assert.match(arena, /demo event|sold out/i);
 });
 
 test('getConsumerEventDescription preserves organizer/user-created event copy verbatim', () => {
@@ -34,12 +44,28 @@ test('getConsumerEventDescription preserves organizer/user-created event copy ve
   assert.equal(isKnownDemoFixture('custom-community-show'), false);
 });
 
+test('selectFeaturedEvent prioritizes live festival event without hardcoded slug', () => {
+  const events = [
+    { slug: 'a', category: 'CONCERT', status: 'LIVE', startsAt: '2027-01-10T00:00:00Z' },
+    { slug: 'b', category: 'FESTIVAL', status: 'LIVE', startsAt: '2027-02-10T00:00:00Z' },
+    { slug: 'c', category: 'SPORTS', status: 'LIVE', startsAt: '2027-01-15T00:00:00Z' },
+  ];
+  assert.equal(selectFeaturedEvent(events)?.slug, 'b');
+
+  const noFestival = [
+    { slug: 'x', category: 'SPORTS', status: 'SCHEDULED', startsAt: '2027-01-10T00:00:00Z' },
+    { slug: 'y', category: 'CONCERT', status: 'LIVE', startsAt: '2027-01-15T00:00:00Z' },
+  ];
+  assert.equal(selectFeaturedEvent(noFestival)?.slug, 'y');
+});
+
 test('status, category, and seat-cap labels read naturally for consumers', () => {
   assert.equal(formatEventStatusLabel('LIVE'), 'On sale');
   assert.equal(formatEventStatusLabel('SCHEDULED'), 'Upcoming');
   assert.equal(formatEventStatusLabel('SOLD_OUT'), 'Sold out');
   assert.equal(formatEventCategoryLabel('ALL'), 'All');
   assert.equal(formatEventCategoryLabel('FESTIVAL'), 'Festival');
+  assert.equal(formatEventCategoryLabel('CONFERENCE'), 'Conference');
   assert.equal(formatSeatCapRule(1), '1 seat per checkout · up to 1 seat per account');
   assert.equal(formatSeatCapRule(4), '1 seat per checkout · up to 4 seats per account');
 });

@@ -14,6 +14,7 @@ import {
   getConsumerEventDescription,
   getDateLockupParts,
   isKnownDemoFixture,
+  selectFeaturedEvent,
 } from '../eventCopy';
 import type { EventSummary } from '../types';
 import { EventArtwork } from './EventArtwork';
@@ -25,7 +26,7 @@ interface Props {
   onOpenArchitecture: () => void;
 }
 
-const CATEGORIES = ['ALL', 'CONCERT', 'FESTIVAL', 'SPORTS', 'WORKSHOP'];
+const CATEGORIES = ['ALL', 'CONCERT', 'FESTIVAL', 'SPORTS', 'WORKSHOP', 'CONFERENCE'];
 
 type SortMode = 'soonest' | 'price_asc' | 'availability';
 
@@ -58,13 +59,7 @@ export function EventsCatalogView({
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortMode>('soonest');
 
-  const featured = useMemo(() => {
-    return (
-      events.find((e) => e.slug === 'city-lights-live') ??
-      events.find((e) => e.status === 'LIVE') ??
-      events[0]
-    );
-  }, [events]);
+  const featured = useMemo(() => selectFeaturedEvent(events), [events]);
 
   const isFiltering = category !== 'ALL' || query.trim().length > 0;
 
@@ -182,7 +177,7 @@ export function EventsCatalogView({
             <Compass size={18} strokeWidth={1.6} className="promise-icon" aria-hidden="true" />
             <div>
               <strong>Discover live events</strong>
-              <span>Concerts, matches, festivals, and workshops</span>
+              <span>Concerts, matches, festivals, workshops, and summits</span>
             </div>
           </div>
           <div className="promise-step">
