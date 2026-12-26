@@ -2,6 +2,7 @@ package com.rush.queue;
 
 import com.rush.common.ApiException;
 import com.rush.config.RushProperties;
+import com.rush.config.SecretValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ public class AdmissionTokenService {
 
     private static final Logger log = LoggerFactory.getLogger(AdmissionTokenService.class);
     private static final String HMAC_ALG = "HmacSHA256";
+    private static final int MAX_TOKEN_LENGTH = 1024;
     private static final Base64.Encoder B64_ENC = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder B64_DEC = Base64.getUrlDecoder();
 
@@ -37,17 +39,17 @@ public class AdmissionTokenService {
         this.objectMapper = objectMapper;
         this.clock = clock;
         String rawSecret = properties.admission().secret();
-        if (rawSecret == null || rawSecret.length() < 32) {
-            throw new IllegalStateException("RUSH_ADMISSION_SECRET must be at least 32 characters");
+        if (properties.admission().enforce()) {
+            SecretValidator.validateStrict("RUSH_ADMISSION_SECRET", rawSecret);
+        } else {
+            if (rawSecret == null || rawSecret.trim().length() < SecretValidator.MIN_SECRET_LENGTH) {
+                throw new IllegalStateException("RUSH_ADMISSION_SECRET must be at least " + SecretValidator.MIN_SECRET_LENGTH + " characters");
+            }
+            if (SecretValidator.isPlaceholder(rawSecret)) {
+                log.warn("Using default development HMAC secret; set RUSH_ADMISSION_SECRET before production deployment");
+            }
         }
-        boolean placeholder = rawSecret.startsWith("dev-only-") || rawSecret.startsWith("change-me-");
-        if (properties.admission().enforce() && placeholder) {
-            throw new IllegalStateException("Refusing to start with default/placeholder secret when rush.admission.enforce=true");
-        }
-        if (placeholder) {
-            log.warn("Using default development HMAC secret; set RUSH_ADMISSION_SECRET before production deployment");
-        }
-        this.secretKey = rawSecret.getBytes(StandardCharsets.UTF_8);
+        this.secretKey = rawSecret.trim().getBytes(StandardCharsets.UTF_8);
         this.defaultTtlSeconds = properties.admission().tokenTtlSeconds();
     }
 
@@ -74,7 +76,11 @@ public class AdmissionTokenService {
         if (token == null || token.isBlank()) {
             return null;
         }
-        String[] parts = token.trim().split("\\.");
+        String trimmed = token.trim();
+        if (trimmed.length() > MAX_TOKEN_LENGTH) {
+            return null;
+        }
+        String[] parts = trimmed.split("\\.");
         if (parts.length != 2) {
             return null;
         }
@@ -94,7 +100,11 @@ public class AdmissionTokenService {
             );
         }
 
-        String[] parts = token.trim().split("\\.");
+        String trimmed = token.trim();
+        if (trimmed.length() > MAX_TOKEN_LENGTH) {
+            throw ApiException.unauthorized("ADMISSION_TOKEN_INVALID", "Malformed admission token");
+        }
+        String[] parts = trimmed.split("\\.");
         if (parts.length != 2) {
             throw ApiException.unauthorized("ADMISSION_TOKEN_INVALID", "Malformed admission token");
         }
