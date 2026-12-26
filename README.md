@@ -174,7 +174,7 @@ All 12 burst and 12 sustained runs recorded **0 oversells, 0 unexpected errors, 
 
 | Check | Scope | Status |
 |---|---|---|
-| **Backend unit + Testcontainers** | **63** tests (`./mvnw -B -ntp test`) | Passed from clean clone (`63/63`) |
+| **Backend unit + Testcontainers** | **64** tests (24 unit, 40 integration) | Passed locally (`64/64`); integration suite passed in three test orders |
 | **Frontend unit + build + audit** | **16** tests (`node --test`), `tsc`, `vite build`, `npm audit` | Passed from clean clone (`16/16`, `0` prod vulns) |
 | **Browser E2E (local)** | **8** Playwright tests (7 desktop, 1 mobile) on generic stack | Passed from clean clone (`8/8`) |
 | **Compose & fail-closed config** | Local Compose + prod missing-secret reject + Caddy `[80, 443]` | Passed from clean clone |

@@ -1,5 +1,6 @@
 package com.rush;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -8,7 +9,9 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
+import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -28,8 +31,25 @@ class GenericCatalogMigrationIntegrationTest {
             "college", "university", "campus", "hostel", "exploitation", "ctf", "cultural committee", "systems guild"
     );
 
+    private static final Map<String, Integer> EXPECTED_FIXTURE_SEAT_COUNTS = buildExpectedFixtureSeatCounts();
+    private static final int EXPECTED_FIXTURE_SEAT_TOTAL = 520;
+
+    private static Map<String, Integer> buildExpectedFixtureSeatCounts() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("11111111-1111-1111-1111-111111111111", 100);
+        counts.put("22222222-2222-2222-2222-222222222222", 60);
+        counts.put("33333333-3333-3333-3333-333333333333", 120);
+        counts.put("44444444-4444-4444-4444-444444444444", 96);
+        counts.put("55555555-5555-5555-5555-555555555555", 80);
+        counts.put("66666666-6666-6666-6666-666666666666", 64);
+        return Map.copyOf(counts);
+    }
+
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Test
     void freshSchemaSeedsSixGenericEventsWithoutCollegeOrPersonalIdentifiers() {
@@ -103,14 +123,16 @@ class GenericCatalogMigrationIntegrationTest {
                 .containsEntry("max_seats_per_user", 2)
                 .containsEntry("status", "LIVE");
 
-        Integer totalSeats = jdbc.queryForObject("SELECT COUNT(*) FROM seats", Integer.class);
-        assertThat(totalSeats).isEqualTo(520);
+        assertFixtureSeatCounts("public");
 
         Integer freeWorkshopSeats = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM seats WHERE event_id = '22222222-2222-2222-2222-222222222222' AND price_cents = 0",
                 Integer.class
         );
         assertThat(freeWorkshopSeats).isEqualTo(60);
+
+        // Truly fresh Flyway migration in an isolated schema verifies global counts without cross-test coupling.
+        assertFreshIsolatedSchemaSeedsExactCatalog();
 
         for (Map<String, Object> ev : events) {
             String blob = String.join(" ",
@@ -250,5 +272,85 @@ class GenericCatalogMigrationIntegrationTest {
                     WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' AND email = 'attendee@rush.local'
                     """);
         }
+    }
+
+    @Test
+    void catalogSeedAssertionsIgnoreUnrelatedCustomEventsAndSeats() {
+        Integer baselinePublicSeats = jdbc.queryForObject("SELECT COUNT(*) FROM seats", Integer.class);
+        assertThat(baselinePublicSeats).isNotNull();
+
+        UUID unrelatedEventId = UUID.randomUUID();
+        String unrelatedSlug = "unrelated-regression-" + unrelatedEventId.toString().substring(0, 8);
+        try {
+            // Replicate the exact pollution shape (1 custom event + 20 seats) in the shared public schema.
+            jdbc.update("""
+                    INSERT INTO events (id, slug, name, venue, category, starts_at, sale_starts_at, total_seats, max_seats_per_user, description, organizer, status, currency, created_by)
+                    VALUES (?, ?, 'Unrelated Custom Event', 'Side Hall', 'CONCERT', now() + interval '15 days', now() - interval '1 hour', 20, 2, 'Regression fixture', 'QA Org', 'LIVE', 'INR', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+                    """, unrelatedEventId, unrelatedSlug);
+            jdbc.update("""
+                    INSERT INTO seats (id, event_id, seat_code, section, row_label, seat_number, price_cents)
+                    SELECT gen_random_uuid(), ?, chr(64 + r) || c, 'GENERAL', chr(64 + r), c, 100000
+                    FROM generate_series(1, 4) AS r
+                    CROSS JOIN generate_series(1, 5) AS c
+                    """, unrelatedEventId);
+
+            Integer pollutedPublicSeats = jdbc.queryForObject("SELECT COUNT(*) FROM seats", Integer.class);
+            assertThat(pollutedPublicSeats).isEqualTo(baselinePublicSeats + 20);
+
+            freshSchemaSeedsSixGenericEventsWithoutCollegeOrPersonalIdentifiers();
+        } finally {
+            jdbc.update("DELETE FROM events WHERE id = ?", unrelatedEventId);
+        }
+    }
+
+    private void assertFreshIsolatedSchemaSeedsExactCatalog() {
+        String schema = "fresh_catalog_" + UUID.randomUUID().toString().replace("-", "");
+        try {
+            Flyway.configure()
+                    .dataSource(dataSource)
+                    .schemas(schema)
+                    .defaultSchema(schema)
+                    .locations("classpath:db/migration")
+                    .load()
+                    .migrate();
+
+            Integer freshEvents = jdbc.queryForObject("SELECT COUNT(*) FROM " + schema + ".events", Integer.class);
+            Integer freshSeats = jdbc.queryForObject("SELECT COUNT(*) FROM " + schema + ".seats", Integer.class);
+            assertThat(freshEvents).isEqualTo(6);
+            assertThat(freshSeats).isEqualTo(EXPECTED_FIXTURE_SEAT_TOTAL);
+
+            assertFixtureSeatCounts(schema);
+        } finally {
+            jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
+    }
+
+    private void assertFixtureSeatCounts(String schema) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT event_id::text AS event_id, COUNT(*)::int AS seat_count
+                FROM %s.seats
+                WHERE event_id IN (
+                    '11111111-1111-1111-1111-111111111111',
+                    '22222222-2222-2222-2222-222222222222',
+                    '33333333-3333-3333-3333-333333333333',
+                    '44444444-4444-4444-4444-444444444444',
+                    '55555555-5555-5555-5555-555555555555',
+                    '66666666-6666-6666-6666-666666666666'
+                )
+                GROUP BY event_id
+                ORDER BY event_id
+                """.formatted(schema));
+
+        Map<String, Integer> actualCounts = new LinkedHashMap<>();
+        int sum = 0;
+        for (Map<String, Object> row : rows) {
+            String eventId = String.valueOf(row.get("event_id"));
+            int count = ((Number) row.get("seat_count")).intValue();
+            actualCounts.put(eventId, count);
+            sum += count;
+        }
+
+        assertThat(actualCounts).containsExactlyInAnyOrderEntriesOf(EXPECTED_FIXTURE_SEAT_COUNTS);
+        assertThat(sum).isEqualTo(EXPECTED_FIXTURE_SEAT_TOTAL);
     }
 }
