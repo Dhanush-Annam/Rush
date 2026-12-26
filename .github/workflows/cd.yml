@@ -2,19 +2,22 @@ name: Rush Release & Deploy (Disabled by Default)
 
 # This workflow is intentionally DISABLED by default:
 # - `publish-images` runs ONLY when repository variable ENABLE_GHCR_PUBLISH == 'true'
-#   and only after `Rush CI` succeeds on `main` (or explicit manual dispatch on `main`).
+#   and only after `Rush CI` succeeds for a `push` event on THIS repository's `main` branch
+#   (never on pull requests, forks, or manual dispatch bypasses).
+# - Both publish and deploy verify the triggering commit is still the current `main` HEAD SHA
+#   before proceeding, because `cancel-in-progress: false` and out-of-order CI completion
+#   could otherwise publish or deploy a stale commit over a newer `main` release.
 # - `deploy-production` runs ONLY when repository variable ENABLE_PRODUCTION_DEPLOY == 'true'
 #   and after manual/environment approval inside the protected `production` environment.
-# - Untrusted pull requests NEVER trigger image publishing or deployment.
+#   Note: split-VPS gateway forced-command SSH forwarding is NOT implemented yet.
 #
-# See docs/CI_CD_SETUP.md for required variables, secrets, and forced-command SSH setup.
+# See docs/CI_CD_SETUP.md for required variables, secrets, GHCR auth limits, and future SSH design.
 
 on:
   workflow_run:
     workflows: ["Rush CI"]
     branches: [main]
     types: [completed]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,11 +29,12 @@ jobs:
     timeout-minutes: 20
     if: >-
       vars.ENABLE_GHCR_PUBLISH == 'true' &&
+      github.event_name == 'workflow_run' &&
       github.ref == 'refs/heads/main' &&
-      (
-        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
-        github.event_name == 'workflow_dispatch'
-      )
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     permissions:
       contents: read
       packages: write
@@ -38,35 +42,81 @@ jobs:
       group: rush-publish-main
       cancel-in-progress: false
     outputs:
+      is_current: ${{ steps.freshness.outputs.is_current }}
       commit_sha: ${{ steps.meta.outputs.commit_sha }}
       backend_ref: ${{ steps.backend.outputs.digest_ref }}
       frontend_ref: ${{ steps.frontend.outputs.digest_ref }}
     steps:
-      - name: Determine verified source SHA
+      - name: Verify triggering workflow_run and source SHA
         id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WR_EVENT: ${{ github.event.workflow_run.event }}
+          WR_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WR_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WR_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          WR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          CURRENT_REPO: ${{ github.repository }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            SHA="${{ github.event.workflow_run.head_sha }}"
-          else
-            SHA="${{ github.sha }}"
-          fi
-          if ! echo "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
-            echo "ERROR: Invalid commit SHA: $SHA"
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "workflow_run" ] || \
+             [ "$WR_EVENT" != "push" ] || \
+             [ "$WR_BRANCH" != "main" ] || \
+             [ "$WR_CONCLUSION" != "success" ] || \
+             [ "$WR_HEAD_REPO" != "$CURRENT_REPO" ]; then
+            echo "ERROR: Triggering workflow_run is not a successful push CI run for ${CURRENT_REPO}@main"
             exit 1
           fi
-          SHORT_SHA="${SHA:0:12}"
-          REPO_LOWER="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
-          echo "commit_sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
-          echo "registry_prefix=ghcr.io/${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+          if ! printf '%s' "$WR_HEAD_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "ERROR: Invalid commit SHA: $WR_HEAD_SHA"
+            exit 1
+          fi
+          SHORT_SHA="${WR_HEAD_SHA:0:12}"
+          REPO_LOWER="$(printf '%s' "$CURRENT_REPO" | tr '[:upper:]' '[:lower:]')"
+          {
+            echo "commit_sha=$WR_HEAD_SHA"
+            echo "short_sha=$SHORT_SHA"
+            echo "registry_prefix=ghcr.io/${REPO_LOWER}"
+          } >> "$GITHUB_OUTPUT"
+
+      # Rationale: slow or queued CI runs must not publish older commits over newer `main` tips.
+      - name: Ensure commit is still current main HEAD
+        id: freshness
+        env:
+          TARGET_SHA: ${{ steps.meta.outputs.commit_sha }}
+          CURRENT_REPO: ${{ github.repository }}
+          API_URL: ${{ github.api_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          LATEST_MAIN_SHA="$(curl -fsSL \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github.sha" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${API_URL}/repos/${CURRENT_REPO}/commits/heads/main" | tr -d '[:space:]')"
+          if ! printf '%s' "$LATEST_MAIN_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "ERROR: Could not resolve valid current main HEAD SHA (got: $LATEST_MAIN_SHA)"
+            exit 1
+          fi
+          if [ "$TARGET_SHA" != "$LATEST_MAIN_SHA" ]; then
+            echo "is_current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping stale main commit ${TARGET_SHA}; current main HEAD is ${LATEST_MAIN_SHA}"
+            echo "Skipped stale commit \`${TARGET_SHA}\` (current \`main\` HEAD is \`${LATEST_MAIN_SHA}\`)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "is_current=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
+        if: steps.freshness.outputs.is_current == 'true'
         with:
           ref: ${{ steps.meta.outputs.commit_sha }}
+          persist-credentials: false
 
       - uses: docker/setup-buildx-action@v3
+        if: steps.freshness.outputs.is_current == 'true'
 
       - name: Log in to GHCR (short-lived GITHUB_TOKEN)
+        if: steps.freshness.outputs.is_current == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -75,6 +125,7 @@ jobs:
 
       - name: Build and push backend image (immutable SHA tag)
         id: backend-push
+        if: steps.freshness.outputs.is_current == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ./backend
@@ -92,6 +143,7 @@ jobs:
 
       - name: Build and push frontend image (immutable SHA tag)
         id: frontend-push
+        if: steps.freshness.outputs.is_current == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
@@ -107,26 +159,47 @@ jobs:
             org.opencontainers.image.revision=${{ steps.meta.outputs.commit_sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
-      - name: Record immutable digest references
+      - name: Record backend digest reference
         id: backend
+        if: steps.freshness.outputs.is_current == 'true'
+        env:
+          REGISTRY_PREFIX: ${{ steps.meta.outputs.registry_prefix }}
+          BACKEND_DIGEST: ${{ steps.backend-push.outputs.digest }}
         run: |
-          BACKEND_REF="${{ steps.meta.outputs.registry_prefix }}/rush-backend@${{ steps.backend-push.outputs.digest }}"
-          echo "digest_ref=$BACKEND_REF" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if ! printf '%s' "$BACKEND_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "ERROR: Invalid backend digest: $BACKEND_DIGEST"
+            exit 1
+          fi
+          echo "digest_ref=${REGISTRY_PREFIX}/rush-backend@${BACKEND_DIGEST}" >> "$GITHUB_OUTPUT"
 
       - name: Record frontend digest reference
         id: frontend
+        if: steps.freshness.outputs.is_current == 'true'
+        env:
+          REGISTRY_PREFIX: ${{ steps.meta.outputs.registry_prefix }}
+          FRONTEND_DIGEST: ${{ steps.frontend-push.outputs.digest }}
         run: |
-          FRONTEND_REF="${{ steps.meta.outputs.registry_prefix }}/rush-frontend@${{ steps.frontend-push.outputs.digest }}"
-          echo "digest_ref=$FRONTEND_REF" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if ! printf '%s' "$FRONTEND_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "ERROR: Invalid frontend digest: $FRONTEND_DIGEST"
+            exit 1
+          fi
+          echo "digest_ref=${REGISTRY_PREFIX}/rush-frontend@${FRONTEND_DIGEST}" >> "$GITHUB_OUTPUT"
 
       - name: Write release manifest artifact
+        if: steps.freshness.outputs.is_current == 'true'
+        env:
+          COMMIT_SHA: ${{ steps.meta.outputs.commit_sha }}
+          BACKEND_REF: ${{ steps.backend.outputs.digest_ref }}
+          FRONTEND_REF: ${{ steps.frontend.outputs.digest_ref }}
         run: |
           python3 - <<'EOF'
           import datetime, json, os
           manifest = {
-              "commit_sha": "${{ steps.meta.outputs.commit_sha }}",
-              "backend_image": "${{ steps.backend.outputs.digest_ref }}",
-              "frontend_image": "${{ steps.frontend.outputs.digest_ref }}",
+              "commit_sha": os.environ["COMMIT_SHA"],
+              "backend_image": os.environ["BACKEND_REF"],
+              "frontend_image": os.environ["FRONTEND_REF"],
               "built_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "mutable_latest_used": False,
           }
@@ -136,6 +209,7 @@ jobs:
           EOF
 
       - uses: actions/upload-artifact@v4
+        if: steps.freshness.outputs.is_current == 'true'
         with:
           name: release-manifest-${{ steps.meta.outputs.short_sha }}
           path: release-manifest.json
@@ -148,8 +222,10 @@ jobs:
     needs: publish-images
     if: >-
       vars.ENABLE_PRODUCTION_DEPLOY == 'true' &&
+      github.event_name == 'workflow_run' &&
       github.ref == 'refs/heads/main' &&
-      needs.publish-images.result == 'success'
+      needs.publish-images.result == 'success' &&
+      needs.publish-images.outputs.is_current == 'true'
     environment:
       name: production
       url: https://rush.bydhanush.dev
@@ -159,18 +235,57 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Verify immutable digest references
+      - name: Verify immutable repository digest references
         env:
+          CURRENT_REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ needs.publish-images.outputs.commit_sha }}
           BACKEND_REF: ${{ needs.publish-images.outputs.backend_ref }}
           FRONTEND_REF: ${{ needs.publish-images.outputs.frontend_ref }}
         run: |
-          for ref in "$BACKEND_REF" "$FRONTEND_REF"; do
-            if ! echo "$ref" | grep -Eq '^ghcr\.io/[a-z0-9._-]+/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$'; then
-              echo "ERROR: Refusing non-digest image reference: $ref"
-              exit 1
-            fi
-          done
+          set -euo pipefail
+          if ! printf '%s' "$COMMIT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "ERROR: Invalid commit SHA: $COMMIT_SHA"
+            exit 1
+          fi
+          REPO_LOWER="$(printf '%s' "$CURRENT_REPO" | tr '[:upper:]' '[:lower:]')"
+          BACKEND_PREFIX="ghcr.io/${REPO_LOWER}/rush-backend@sha256:"
+          FRONTEND_PREFIX="ghcr.io/${REPO_LOWER}/rush-frontend@sha256:"
 
+          if [[ "$BACKEND_REF" != "${BACKEND_PREFIX}"* ]] || ! printf '%s' "${BACKEND_REF#"$BACKEND_PREFIX"}" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "ERROR: Refusing unexpected backend image reference: $BACKEND_REF"
+            exit 1
+          fi
+          if [[ "$FRONTEND_REF" != "${FRONTEND_PREFIX}"* ]] || ! printf '%s' "${FRONTEND_REF#"$FRONTEND_PREFIX"}" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "ERROR: Refusing unexpected frontend image reference: $FRONTEND_REF"
+            exit 1
+          fi
+
+      # Rationale: a newer commit may land on `main` during image builds or while waiting for
+      # `production` environment approval. Refuse stale deploys so older code never overwrites newer releases.
+      - name: Verify commit is still current main HEAD before deploy
+        env:
+          COMMIT_SHA: ${{ needs.publish-images.outputs.commit_sha }}
+          CURRENT_REPO: ${{ github.repository }}
+          API_URL: ${{ github.api_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          LATEST_MAIN_SHA="$(curl -fsSL \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github.sha" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${API_URL}/repos/${CURRENT_REPO}/commits/heads/main" | tr -d '[:space:]')"
+          if ! printf '%s' "$LATEST_MAIN_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "ERROR: Could not resolve valid current main HEAD SHA (got: $LATEST_MAIN_SHA)"
+            exit 1
+          fi
+          if [ "$COMMIT_SHA" != "$LATEST_MAIN_SHA" ]; then
+            echo "ERROR: Refusing stale production deploy of ${COMMIT_SHA}; current main HEAD is ${LATEST_MAIN_SHA}"
+            exit 1
+          fi
+
+      # Split-VPS gateway forced-command forwarding is NOT implemented yet.
+      # Keep ENABLE_PRODUCTION_DEPLOY unset until both gateway and app-host wrappers exist and are verified.
       - name: Deploy via forced-command SSH (strict host key verification)
         env:
           SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
@@ -182,6 +297,17 @@ jobs:
           FRONTEND_REF: ${{ needs.publish-images.outputs.frontend_ref }}
         run: |
           set -euo pipefail
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_PRIVATE_KEY" ] || [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "ERROR: Missing required deploy SSH configuration"
+            exit 1
+          fi
+          if ! printf '%s' "$SSH_PORT" | grep -Eq '^[0-9]{1,5}$' || [ "$SSH_PORT" -lt 1 ] || [ "$SSH_PORT" -gt 65535 ]; then
+            echo "ERROR: Invalid SSH port: $SSH_PORT"
+            exit 1
+          fi
+          case "$SSH_HOST" in -*|*[[:space:]]*) echo "ERROR: Invalid SSH host"; exit 1 ;; esac
+          case "$SSH_USER" in -*|*[[:space:]]*) echo "ERROR: Invalid SSH user"; exit 1 ;; esac
+
           install -d -m 700 ~/.ssh
           trap 'rm -f ~/.ssh/rush_deploy_key ~/.ssh/known_hosts' EXIT
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/rush_deploy_key
@@ -190,10 +316,12 @@ jobs:
           chmod 644 ~/.ssh/known_hosts
 
           # Remote authorized_keys MUST use `command="/opt/rush/deploy-entry.sh",restrict`
-          # so this key cannot open an interactive shell or run arbitrary commands.
+          # so this key cannot open an interactive shell, forward agents/ports, or run arbitrary commands.
           ssh -i ~/.ssh/rush_deploy_key \
             -p "$SSH_PORT" \
             -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o ForwardAgent=no \
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile=~/.ssh/known_hosts \
             -o ConnectTimeout=15 \
