@@ -10,6 +10,7 @@ Built to handle many customers booking at once without selling the same seat twi
 </p>
 
 <p>
+  <a href="https://github.com/Dhanush-Annam/Rush/actions/workflows/ci.yml"><img src="https://github.com/Dhanush-Annam/Rush/actions/workflows/ci.yml/badge.svg?branch=main" alt="Rush CI" /></a>
   <img src="https://img.shields.io/badge/Java-21-007396?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21" />
   <img src="https://img.shields.io/badge/Spring_Boot-4.2.1-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 4.2.1" />
   <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
