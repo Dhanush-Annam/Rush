@@ -21,6 +21,7 @@ Built to handle many customers booking at once without selling the same seat twi
   <a href="#overview">Overview</a> &middot;
   <a href="#workflow">Workflow</a> &middot;
   <a href="#features">Features</a> &middot;
+  <a href="#engineering-console-local-only">Console</a> &middot;
   <a href="#architecture">Architecture</a> &middot;
   <a href="#verified-benchmarks">Benchmarks</a> &middot;
   <a href="#api-summary">API</a> &middot;
@@ -53,8 +54,6 @@ When a popular event opens, hundreds of people can try to grab the same seat at 
 |---|---|
 | <img src="docs/images/event-detail-guest.jpg" alt="Rush event detail view prompting guest sign-in" width="100%" /> | <img src="docs/images/mobile-seat-map.jpg" alt="Rush mobile seat map showing open, held, and sold seats" width="260" /> |
 
-*Sanitized guest/non-account screenshots only; no user emails or live ticket QR codes are shown.*
-
 ## Features
 
 - **Preventing double bookings:** Checks seat availability in a single step so only one buyer wins a contested seat in tested bursts, limits how many active holds one account can keep, and automatically frees expired holds. (See [Architecture](#architecture) for database rules and hold strategies.)
@@ -62,17 +61,42 @@ When a popular event opens, hundreds of people can try to grab the same seat at 
 - **Simulated checkout & reliable retries:** Supports safe demo checkout and signed payment callbacks, retries ticket creation safely after interruptions, avoids duplicate passes on repeated requests, and flags late payments on expired holds for refund.
 - **Account safety & local tools:** Uses hashed passwords, protected cookie sessions with sign-out revocation, request-origin checks, activity logs, and local-only organizer and load-simulation dashboards.
 
+## Engineering Console (Local Only)
+
+The engineering console includes the **Chaos & concurrency lab**, **Ops & ledger inspector**, and **Organizer studio**. Admin tools, ledger inspection, and fault/load injection are disabled in the public demo (`RUSH_CHAOS_ENABLED=false`, `RUSH_SEED_DEMO_USERS=false`).
+
+### Chaos Lab (local)
+
+Runs bounded Java 21 virtual-thread bursts against PostgreSQL, Redis, and the transactional outbox, comparing locking strategies and persisting run history. Shown below are three bounded 20-virtual-user stampede runs against the generic **Rush Arena Showcase** fixture (`0` oversold across all three runs; local test output, not production capacity).
+
+<p align="center">
+  <img src="docs/images/chaos-lab.jpg" alt="Rush Chaos Lab running 20-virtual-user stampede tests across three locking strategies locally" width="100%" />
+</p>
+
+### Admin console (local)
+
+Displays live PostgreSQL, Redis, HikariCP pool, JVM heap, and outbox health alongside inspectable tables for outbox rows, reservations, payments, idempotency keys, and audit logs, with controls to drain pending outbox rows or replay failures.
+
+<p align="center">
+  <img src="docs/images/admin-console.jpg" alt="Rush Admin ops and ledger console showing health metrics and published outbox events locally" width="100%" />
+</p>
+
 ## Stack
 
 | Layer | Technologies |
 |---|---|
-| **Frontend** | React 19, TypeScript 5.8, Vite 6, Recharts, `qrcode.react`, Playwright |
-| **Backend** | Java 21 (virtual threads), Spring Boot 4.2.1, Spring MVC, JDBC/JPA, Flyway (`V1`–`V5`), Micrometer |
+| **Frontend** | React 19, TypeScript 5.8, Vite 6, Recharts, `lucide-react`, `qrcode.react`, Playwright |
+| **Backend** | Java 21 (virtual threads), Spring Boot 4.2.1, Spring MVC, Spring Data JPA / JDBC, Flyway (`V1`–`V6`), Actuator, Micrometer |
 | **Data & Queue** | PostgreSQL 17 (source of truth), Redis 7 (`appendonly yes`, `noeviction`, Lua scripts) |
-| **Edge & Ops** | Docker Compose (BuildKit cache), Nginx 1.27, Caddy 2, Prometheus, Grafana |
+| **Edge & Deploy** | Docker Compose, Nginx 1.27, Caddy 2 |
+| **Local Monitoring** | Prometheus 3.2 (collects metrics from `/actuator/prometheus`), Grafana 11.6 (visualizes them) — local `docker-compose.yml` only |
 | **Load & QA** | Node.js runners (`loadtest/*.mjs`), k6 script (`loadtest/rush-benchmark.js`), Testcontainers |
 
+Prometheus and Grafana run only in the optional local stack (`docker-compose.yml --profile full`); they are not deployed in `docker-compose.prod.yml` or the compact VPS profile (`docker-compose.vps-small.yml`).
+
 ## Architecture
+
+Public requests terminate TLS at Caddy 2 and proxy through Nginx 1.27 to Spring Boot 4.2. Metrics endpoints (`/actuator/prometheus`) return `403` through Nginx. Prometheus and Grafana attach only in the local Compose stack.
 
 ```mermaid
 flowchart LR
@@ -83,6 +107,10 @@ flowchart LR
     N -->|"/actuator/prometheus"| X["403 Forbidden"]
     API --> PG["PostgreSQL 17 (Source of Truth)"]
     API --> R["Redis 7 (Queue · Limits · Revocation · Gate)"]
+    subgraph Local ["Local Compose Only"]
+      PR["Prometheus 3.2"] -->|"scrape /actuator/prometheus"| API
+      GF["Grafana 11.6"] --> PR
+    end
 ```
 
 ```mermaid
@@ -107,7 +135,7 @@ sequenceDiagram
 
 ```text
 Rush/
-├── backend/              # Spring Boot 4.2 API, Flyway V1-V5, Testcontainers suite
+├── backend/              # Spring Boot 4.2 API, Flyway V1-V6, Testcontainers suite
 │   └── src/main/java/com/rush/
 │       ├── auth/         # Cookie/Bearer auth, CSRF, revocation, PBKDF2
 │       ├── queue/        # Redis Lua waiting room, admission tokens, rate limits
@@ -145,13 +173,14 @@ All 12 burst and 12 sustained runs recorded **0 oversells, 0 unexpected errors, 
 
 | Check | Scope | Status |
 |---|---|---|
-| Backend unit + Testcontainers | **61** tests (`./mvnw -B -ntp test`) | Passed previously (61/61) |
-| Frontend unit + build | **15** tests (`node --test`), `tsc`, `vite build` | Passed previously (15/15) |
-| Browser E2E (local) | **9** Playwright tests (7 desktop, 1 mobile, 1 strict TLS edge) | Passed previously |
-| Live public E2E | **1** simulated checkout + QR ticket on live demo | Passed previously |
-| Release script harness | **11** mocked tests (`deploy/test-release.sh`) | Passed previously (11/11) |
-| Remote GitHub Actions CI | `.github/workflows/ci.yml` | **Not yet run remotely** |
-| Human usability testing | Real-user study | **Not yet conducted** |
+| **Backend unit + Testcontainers** | **63** tests (`./mvnw -B -ntp test`) | Passed previously (63/63) |
+| **Frontend unit + build** | **16** tests (`node --test`), `tsc`, `vite build` | Passed previously (16/16) |
+| **Browser E2E (local)** | **8** Playwright tests (7 desktop, 1 mobile) on generic stack | Passed previously (8/8) |
+| **Strict TLS edge E2E** | **1** Playwright strict-edge test | Passed previously (1/1) |
+| **Live public E2E** | **1** simulated checkout + QR ticket on live demo | Passed previously |
+| **Release script harness** | **11** mocked tests (`deploy/test-release.sh`) | Passed previously (11/11) |
+| **Remote GitHub Actions CI** | `.github/workflows/ci.yml` | **Not yet run remotely** |
+| **Human usability testing** | Real-user study | **Not yet conducted** |
 
 ## API Summary
 
@@ -182,10 +211,11 @@ Loopback endpoints (`127.0.0.1`): App `http://localhost:3000` &middot; Backend h
 
 For source development, start dependencies with `docker compose up -d`, then run `cd backend && ./mvnw spring-boot:run` and `cd frontend && npm install && npm run dev` (Vite port `5173`).
 
-| Mode | Seeded Accounts & Ops Console | Security Enforcement |
-|---|---|---|
-| **Local dev** (`docker-compose.yml`) | Enabled (`organizer@rush.local`, `attendee@rush.local`) | Relaxed defaults for tests/benchmarks |
-| **Public demo** (`SPRING_PROFILES_ACTIVE=prod`) | **Disabled** (register your own account) | Auth, admission queue, CSRF, HMAC webhooks, fail-closed limits |
+| Mode | Compose File | Seeded Accounts, Ops & Monitoring | Security Enforcement |
+|---|---|---|---|
+| **Local dev** | `docker-compose.yml` (`--profile full`) | Demo accounts, Chaos Lab, Prometheus & Grafana enabled | Relaxed defaults for local tests/benchmarks |
+| **Public full** | `docker-compose.prod.yml` | **Disabled** (includes Caddy 2; no Prometheus/Grafana) | Auth, admission queue, CSRF, HMAC webhooks, fail-closed limits |
+| **Compact VPS** | `docker-compose.vps-small.yml` | **Disabled** (uses host Caddy, 496 MiB cap; no Prometheus/Grafana) | Same strict enforcement as public full |
 
 ## Documentation
 
