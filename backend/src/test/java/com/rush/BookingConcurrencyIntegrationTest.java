@@ -8,6 +8,7 @@ import com.rush.payment.PaymentService;
 import com.rush.reservation.HoldStrategy;
 import com.rush.reservation.ReservationDtos.HoldSeatRequest;
 import com.rush.reservation.ReservationDtos.HoldSeatResponse;
+import com.rush.reservation.ReservationDtos.ReleaseSeatRequest;
 import com.rush.reservation.ReservationService;
 import com.rush.ticket.TicketRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -363,6 +364,184 @@ class BookingConcurrencyIntegrationTest {
         assertThat(processed).isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM outbox_events WHERE status = 'PUBLISHED'")).isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM tickets WHERE user_id = 'dave'")).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentSameProviderPaymentIdWithDifferentIdempotencyKeys_returnsSingleChargeAndReplays() throws Exception {
+        UUID seatId = findAnySeatId(ARENA_EVENT_ID);
+        HoldSeatResponse hold = reservationService.holdSeat(
+                new HoldSeatRequest(ARENA_EVENT_ID, seatId, "erin", HoldStrategy.POSTGRES_CONDITIONAL));
+
+        String providerPaymentId = "prov-shared-" + UUID.randomUUID();
+        PaymentWebhookRequest req = new PaymentWebhookRequest(
+                hold.reservationId(), hold.holdToken(), "erin", providerPaymentId, true, null, false);
+
+        int contenders = 12;
+        CountDownLatch ready = new CountDownLatch(contenders);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger fresh = new AtomicInteger();
+        AtomicInteger replayed = new AtomicInteger();
+        AtomicInteger errors = new AtomicInteger();
+
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < contenders; i++) {
+                String distinctKey = "distinct-idem-key-" + i + "-" + UUID.randomUUID();
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    await(start);
+                    try {
+                        PaymentWebhookResponse res = paymentService.processWebhook(distinctKey, req);
+                        assertThat(res.paymentStatus()).isEqualTo("SUCCEEDED");
+                        assertThat(res.reservationStatus()).isEqualTo("CONFIRMED");
+                        if (res.replayed()) {
+                            replayed.incrementAndGet();
+                        } else {
+                            fresh.incrementAndGet();
+                        }
+                    } catch (Throwable t) {
+                        errors.incrementAndGet();
+                    }
+                }));
+            }
+            ready.await();
+            start.countDown();
+            for (Future<?> f : futures) {
+                f.get();
+            }
+        }
+
+        outboxWorker.processBatch();
+
+        assertThat(errors.get()).isZero();
+        assertThat(fresh.get()).isEqualTo(1);
+        assertThat(replayed.get()).isEqualTo(contenders - 1);
+        assertThat(count("SELECT COUNT(*) FROM payments")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM outbox_events")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM tickets")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM idempotency_keys WHERE status = 'COMPLETED'")).isEqualTo(contenders);
+
+        // Same providerPaymentId with different key and conflicting outcome -> 422
+        assertThatThrownBy(() -> paymentService.processWebhook("conflict-key-" + UUID.randomUUID(),
+                new PaymentWebhookRequest(hold.reservationId(), hold.holdToken(), "erin", providerPaymentId, false, "DECLINED", false)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("IDEMPOTENCY_KEY_REUSED");
+    }
+
+    @Test
+    void secondProviderPaymentOnConfirmedReservation_flagsRefundWithoutContradictoryStatusOrDuplicateTicket() {
+        UUID seatId = findAnySeatId(ARENA_EVENT_ID);
+        HoldSeatResponse hold = reservationService.holdSeat(
+                new HoldSeatRequest(ARENA_EVENT_ID, seatId, "frank", HoldStrategy.REDIS_GATE_POSTGRES));
+
+        PaymentWebhookResponse first = paymentService.processWebhook("frank-key-1",
+                new PaymentWebhookRequest(hold.reservationId(), hold.holdToken(), "frank", "prov-frank-1", true, null, false));
+        assertThat(first.paymentStatus()).isEqualTo("SUCCEEDED");
+        assertThat(first.reservationStatus()).isEqualTo("CONFIRMED");
+
+        // Redis seat gate must be released after commit of CONFIRMED booking
+        assertThat(redis.hasKey("rush:seat-gate:" + ARENA_EVENT_ID + ":" + seatId)).isFalse();
+
+        // A second independent providerPaymentId succeeds against an already-CONFIRMED reservation
+        PaymentWebhookResponse second = paymentService.processWebhook("frank-key-2",
+                new PaymentWebhookRequest(hold.reservationId(), hold.holdToken(), "frank", "prov-frank-2", true, null, false));
+        assertThat(second.paymentStatus()).isEqualTo("REFUND_REQUIRED");
+        assertThat(second.reservationStatus()).isEqualTo("CONFIRMED");
+
+        // Late failure arriving after CONFIRMED must NOT release seat or flip reservation status
+        assertThatThrownBy(() -> paymentService.processWebhook("frank-key-3",
+                new PaymentWebhookRequest(hold.reservationId(), hold.holdToken(), "frank", "prov-frank-3", false, "LATE_FAIL", false)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("INVALID_RESERVATION_STATE");
+
+        outboxWorker.processBatch();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM seats WHERE id = ?", String.class, seatId)).isEqualTo("BOOKED");
+        assertThat(jdbc.queryForObject("SELECT status FROM reservations WHERE id = ?", String.class, hold.reservationId())).isEqualTo("CONFIRMED");
+        assertThat(count("SELECT COUNT(*) FROM tickets")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM payments WHERE status = 'SUCCEEDED'")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM payments WHERE status = 'REFUNDED'")).isEqualTo(1);
+    }
+
+    @Test
+    void sameProviderPaymentIdWithDifferentFailureReasonAndDifferentKey_isRejected() {
+        UUID seatId = findAnySeatId(ARENA_EVENT_ID);
+        HoldSeatResponse hold = reservationService.holdSeat(
+                new HoldSeatRequest(ARENA_EVENT_ID, seatId, "grace", HoldStrategy.REDIS_GATE_POSTGRES));
+
+        String providerPaymentId = "prov-fail-" + UUID.randomUUID();
+        PaymentWebhookResponse first = paymentService.processWebhook("grace-k1",
+                new PaymentWebhookRequest(hold.reservationId(), hold.holdToken(), "grace", providerPaymentId, false, "DECLINED", false));
+        assertThat(first.paymentStatus()).isEqualTo("FAILED");
+        assertThat(redis.hasKey("rush:seat-gate:" + ARENA_EVENT_ID + ":" + seatId)).isFalse();
+
+        // Identical failure reason (or null defaulting to DECLINED) replays cleanly
+        PaymentWebhookResponse replay = paymentService.processWebhook("grace-k2",
+                new PaymentWebhookRequest(hold.reservationId(), hold.holdToken(), "grace", providerPaymentId, false, null, false));
+        assertThat(replay.replayed()).isTrue();
+        assertThat(replay.paymentStatus()).isEqualTo("FAILED");
+
+        // Different failure reason is rejected as fingerprint mismatch
+        assertThatThrownBy(() -> paymentService.processWebhook("grace-k3",
+                new PaymentWebhookRequest(hold.reservationId(), hold.holdToken(), "grace", providerPaymentId, false, "SUSPECTED_FRAUD", false)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("IDEMPOTENCY_KEY_REUSED");
+    }
+
+    @ParameterizedTest
+    @EnumSource(HoldStrategy.class)
+    void holdExpiryUsesDatabaseClock_allStrategiesHonorExpiredDbTimestampAndTriggerLateRefund(HoldStrategy strategy) {
+        UUID seatId = findAnySeatId(ARENA_EVENT_ID);
+
+        HoldSeatResponse holdA = reservationService.holdSeat(
+                new HoldSeatRequest(ARENA_EVENT_ID, seatId, "clock-A", strategy),
+                Duration.ofSeconds(120));
+
+        // Simulate hold expiry directly on PostgreSQL clock without waiting wall-clock TTL.
+        jdbc.update("UPDATE seats SET held_until = now() - interval '5 seconds' WHERE id = ?", seatId);
+        jdbc.update("UPDATE reservations SET expires_at = now() - interval '5 seconds' WHERE id = ?", holdA.reservationId());
+
+        if (strategy == HoldStrategy.REDIS_GATE_POSTGRES) {
+            // Redis gate key is still active until reaper releases it after PostgreSQL expiry commit.
+            assertThat(redis.hasKey("rush:seat-gate:" + ARENA_EVENT_ID + ":" + seatId)).isTrue();
+            int reaped = reservationService.reapExpiredHolds(10);
+            assertThat(reaped).isEqualTo(1);
+            assertThat(redis.hasKey("rush:seat-gate:" + ARENA_EVENT_ID + ":" + seatId)).isFalse();
+        }
+
+        // All three strategies allow User B to claim the expired seat cleanly using DB clock.
+        HoldSeatResponse holdB = reservationService.holdSeat(
+                new HoldSeatRequest(ARENA_EVENT_ID, seatId, "clock-B", strategy));
+        assertThat(holdB.holdToken()).isNotEqualTo(holdA.holdToken());
+
+        // User A's late payment triggers REFUND_REQUIRED and never disturbs User B.
+        PaymentWebhookResponse lateA = paymentService.processWebhook("clock-pay-A-" + strategy,
+                new PaymentWebhookRequest(holdA.reservationId(), holdA.holdToken(), "clock-A", "prov-clock-A-" + strategy, true, null, false));
+        assertThat(lateA.paymentStatus()).isEqualTo("REFUND_REQUIRED");
+        assertThat(lateA.reservationStatus()).isEqualTo("REFUND_REQUIRED");
+
+        PaymentWebhookResponse okB = paymentService.processWebhook("clock-pay-B-" + strategy,
+                new PaymentWebhookRequest(holdB.reservationId(), holdB.holdToken(), "clock-B", "prov-clock-B-" + strategy, true, null, false));
+        assertThat(okB.reservationStatus()).isEqualTo("CONFIRMED");
+
+        outboxWorker.processBatch();
+        assertThat(count("SELECT COUNT(*) FROM tickets")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT user_id FROM tickets", String.class)).isEqualTo("clock-B");
+        assertThat(redis.hasKey("rush:seat-gate:" + ARENA_EVENT_ID + ":" + seatId)).isFalse();
+    }
+
+    @Test
+    void releaseHoldReleasesRedisGateOnlyAfterCommitAndWhenOwned() {
+        UUID seatId = findAnySeatId(ARENA_EVENT_ID);
+        HoldSeatResponse hold = reservationService.holdSeat(
+                new HoldSeatRequest(ARENA_EVENT_ID, seatId, "heidi", HoldStrategy.REDIS_GATE_POSTGRES));
+
+        String gateKey = "rush:seat-gate:" + ARENA_EVENT_ID + ":" + seatId;
+        assertThat(redis.opsForValue().get(gateKey)).isEqualTo(hold.holdToken().toString());
+
+        reservationService.releaseHold(hold.reservationId(), new ReleaseSeatRequest("heidi", hold.holdToken()));
+        assertThat(redis.hasKey(gateKey)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT status FROM seats WHERE id = ?", String.class, seatId)).isEqualTo("AVAILABLE");
     }
 
     private UUID findAnySeatId(UUID eventId) {
