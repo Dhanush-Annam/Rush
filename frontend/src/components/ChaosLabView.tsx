@@ -382,18 +382,26 @@ export function ChaosLabView({
       )}
 
       <div className="filter-bar" style={{ marginBottom: 12 }}>
-        <div className="filter-pills">
+        <div
+          className="filter-pills"
+          role="group"
+          aria-label="Filter simulation chart and history by scenario"
+        >
           {(['ALL', 'STAMPEDE_ALL_SEATS', 'HOT_SEAT_CONTENTION', 'PAYMENT_FAILURES', 'DUPLICATE_WEBHOOKS', 'CRASH_AFTER_COMMIT'] as const).map((f) => (
             <button
               key={f}
+              type="button"
               className={`filter-pill ${chartScenarioFilter === f ? 'active' : ''}`}
+              aria-pressed={chartScenarioFilter === f}
               onClick={() => setChartScenarioFilter(f)}
             >
               {f === 'ALL' ? 'All scenarios' : SCENARIO_LABEL[f]}
             </button>
           ))}
         </div>
-        <span className="subtle mono">{filteredHistory.length} runs</span>
+        <span className="subtle mono">
+          {filteredHistory.length} {filteredHistory.length === 1 ? 'run' : 'runs'}
+        </span>
       </div>
 
       {chartData.length > 0 && (
@@ -478,11 +486,15 @@ export function ChaosLabView({
         <div className="panel-head">
           <h2>Persisted run history</h2>
           <span className="subtle mono">
-            {history.length} saved in PostgreSQL{history.length >= 30 ? ' (latest 30)' : ''}
+            {chartScenarioFilter === 'ALL'
+              ? `${history.length} saved in PostgreSQL${history.length >= 30 ? ' (latest 30)' : ''}`
+              : `${filteredHistory.length} of ${history.length} shown`}
           </span>
         </div>
         {history.length === 0 ? (
           <div className="muted">No persisted runs yet. Run a scenario above to generate telemetry</div>
+        ) : filteredHistory.length === 0 ? (
+          <div className="muted">No persisted runs match this scenario filter</div>
         ) : (
           <div className="table-wrap">
             <table>
@@ -502,7 +514,7 @@ export function ChaosLabView({
                 </tr>
               </thead>
               <tbody>
-                {history.map((r) => (
+                {filteredHistory.map((r) => (
                   <tr key={r.runId}>
                     <td title={r.scenario}>{SCENARIO_LABEL[r.scenario]}</td>
                     <td title={r.strategy}>{STRATEGY_LABEL[r.strategy]}</td>
