@@ -131,23 +131,61 @@ class GenericCatalogMigrationIntegrationTest {
 
     @Test
     void v6MigrationUpgradesLegacyFixtureRowsWithoutTouchingCustomEventsOrBookings() throws Exception {
-        // Temporarily simulate legacy fixture text on known UUIDs plus a custom organizer event and booking.
+        // Temporarily simulate legacy fixture text on known built-in UUIDs (created_by IS NULL)
+        // using fictional slugs, plus a custom organizer event, an existing booking, and users.
         jdbc.update("""
-                UPDATE events SET slug = 'creative-design-workshop', name = 'Legacy Security Workshop',
+                UPDATE events SET slug = 'legacy-workshop', name = 'Legacy Workshop Fixture',
                     venue = 'Legacy Hall', organizer = 'Legacy Group', description = 'Legacy copy'
                 WHERE id = '22222222-2222-2222-2222-222222222222'
                 """);
         jdbc.update("""
-                UPDATE events SET slug = 'city-lights-live', name = 'Legacy Night',
+                UPDATE events SET slug = 'legacy-live-show', name = 'Legacy Live Show',
                     venue = 'Open Air Amphitheatre', organizer = 'Legacy Committee', description = 'Legacy copy'
                 WHERE id = '33333333-3333-3333-3333-333333333333'
                 """);
 
+        // Simulate legacy display name on the deterministic demo attendee account plus a real user.
+        jdbc.update("""
+                UPDATE users SET display_name = 'Legacy Demo Name'
+                WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' AND email = 'attendee@rush.local'
+                """);
+        UUID realUserId = UUID.randomUUID();
+        String realUserEmail = "real-user-" + realUserId + "@example.test";
+        jdbc.update("""
+                INSERT INTO users (id, email, display_name, password_hash, role)
+                VALUES (?, ?, 'Real Attendee', 'not-a-real-hash', 'USER')
+                """, realUserId, realUserEmail);
+
         UUID customEventId = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO events (id, slug, name, venue, category, starts_at, sale_starts_at, total_seats, max_seats_per_user, description, organizer, status, currency)
-                VALUES (?, 'custom-local-show', 'Custom Local Show', 'Corner Venue', 'CONCERT', now() + interval '10 days', now() - interval '1 hour', 10, 2, 'Organizer-authored copy', 'Independent Host', 'LIVE', 'INR')
+                INSERT INTO events (id, slug, name, venue, category, starts_at, sale_starts_at, total_seats, max_seats_per_user, description, organizer, status, currency, created_by)
+                VALUES (?, 'custom-local-show', 'Custom Local Show', 'Corner Venue', 'CONCERT', now() + interval '10 days', now() - interval '1 hour', 10, 2, 'Organizer-authored copy', 'Independent Host', 'LIVE', 'INR', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
                 """, customEventId);
+
+        UUID festivalId = UUID.fromString("33333333-3333-3333-3333-333333333333");
+        UUID seatId = jdbc.queryForObject(
+                "SELECT id FROM seats WHERE event_id = ? AND seat_code = 'A1'",
+                UUID.class, festivalId);
+        UUID reservationId = UUID.randomUUID();
+        UUID holdToken = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        String ticketCode = "RUSH-TEST-" + ticketId.toString().substring(0, 8);
+        String paymentRef = "pay_sim_test_" + paymentId.toString().substring(0, 8);
+
+        jdbc.update("UPDATE seats SET status = 'BOOKED' WHERE id = ?", seatId);
+        jdbc.update("""
+                INSERT INTO reservations (id, event_id, seat_id, user_id, hold_token, status, price_cents, strategy, expires_at, confirmed_at)
+                VALUES (?, ?, ?, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', ?, 'CONFIRMED', 199900, 'CONDITIONAL_CTE', now() + interval '5 minutes', now())
+                """, reservationId, festivalId, seatId, holdToken);
+        jdbc.update("""
+                INSERT INTO payments (id, reservation_id, provider_payment_id, amount_cents, status)
+                VALUES (?, ?, ?, 199900, 'SUCCEEDED')
+                """, paymentId, reservationId, paymentRef);
+        jdbc.update("""
+                INSERT INTO tickets (id, ticket_code, reservation_id, event_id, seat_id, user_id, seat_code)
+                VALUES (?, ?, ?, ?, ?, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'A1')
+                """, ticketId, ticketCode, reservationId, festivalId, seatId);
 
         String v6Sql = new ClassPathResource("db/migration/V6__generic_demo_catalog.sql")
                 .getContentAsString(StandardCharsets.UTF_8);
@@ -177,13 +215,40 @@ class GenericCatalogMigrationIntegrationTest {
                     .containsEntry("organizer", "Independent Host")
                     .containsEntry("description", "Organizer-authored copy");
 
+            // Existing booking, seat, payment, and ticket remain intact
+            assertThat(jdbc.queryForObject("SELECT status FROM seats WHERE id = ?", String.class, seatId))
+                    .isEqualTo("BOOKED");
+            assertThat(jdbc.queryForObject("SELECT status FROM reservations WHERE id = ?", String.class, reservationId))
+                    .isEqualTo("CONFIRMED");
+            assertThat(jdbc.queryForObject("SELECT provider_payment_id FROM payments WHERE id = ?", String.class, paymentId))
+                    .isEqualTo(paymentRef);
+            assertThat(jdbc.queryForObject("SELECT ticket_code FROM tickets WHERE id = ?", String.class, ticketId))
+                    .isEqualTo(ticketCode);
+
+            // Seeded demo attendee display name is updated; non-demo user is untouched
+            assertThat(jdbc.queryForObject(
+                    "SELECT display_name FROM users WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'", String.class))
+                    .isEqualTo("Demo Attendee");
+            assertThat(jdbc.queryForObject(
+                    "SELECT display_name FROM users WHERE id = ?", String.class, realUserId))
+                    .isEqualTo("Real Attendee");
+
             // Idempotent second execution
             jdbc.execute(v6Sql);
             assertThat(jdbc.queryForObject(
                     "SELECT slug FROM events WHERE id = '33333333-3333-3333-3333-333333333333'", String.class))
                     .isEqualTo("city-lights-live");
         } finally {
+            jdbc.update("DELETE FROM tickets WHERE id = ?", ticketId);
+            jdbc.update("DELETE FROM payments WHERE id = ?", paymentId);
+            jdbc.update("DELETE FROM reservations WHERE id = ?", reservationId);
+            jdbc.update("UPDATE seats SET status = 'AVAILABLE' WHERE id = ?", seatId);
             jdbc.update("DELETE FROM events WHERE id = ?", customEventId);
+            jdbc.update("DELETE FROM users WHERE id = ?", realUserId);
+            jdbc.update("""
+                    UPDATE users SET display_name = 'Demo Attendee'
+                    WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' AND email = 'attendee@rush.local'
+                    """);
         }
     }
 }
