@@ -36,19 +36,19 @@ public final class EventDtos {
     public record CreateEventRequest(
             @NotBlank @Size(min = 3, max = 160) String name,
             @NotBlank @Size(min = 3, max = 160) String venue,
-            @NotBlank String category,
+            @NotBlank @Size(max = 50) String category,
             @Size(max = 600) String description,
             @Size(max = 120) String organizer,
             @Min(1) @Max(20) int rows,
             @Min(1) @Max(24) int cols,
             @Min(1) @Max(10) int maxSeatsPerUser,
-            @Min(0) int vipPriceCents,
-            @Min(0) int goldPriceCents,
-            @Min(0) int silverPriceCents,
-            String status
+            @Min(0) @Max(100_000_000) int vipPriceCents,
+            @Min(0) @Max(100_000_000) int goldPriceCents,
+            @Min(0) @Max(100_000_000) int silverPriceCents,
+            @Size(max = 24) String status
     ) {}
 
-    public record UpdateEventStatusRequest(@NotBlank String status) {}
+    public record UpdateEventStatusRequest(@NotBlank @Size(max = 24) String status) {}
 
     public record SeatView(
             UUID id,

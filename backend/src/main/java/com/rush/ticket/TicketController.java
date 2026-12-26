@@ -30,8 +30,12 @@ public class TicketController {
             @RequestHeader(value = "Authorization", required = false) String authHeader,
             @RequestParam String userId
     ) {
-        authGuard.verifyOwnershipIfRequired(authHeader, userId);
-        return ticketRepository.findByUserId(userId);
+        String normalizedUserId = userId == null ? "" : userId.trim();
+        if (normalizedUserId.isEmpty() || normalizedUserId.length() > 100) {
+            throw ApiException.badRequest("INVALID_PARAMETER", "userId must be between 1 and 100 characters");
+        }
+        authGuard.verifyOwnershipIfRequired(authHeader, normalizedUserId);
+        return ticketRepository.findByUserId(normalizedUserId);
     }
 
     @GetMapping("/reservation/{reservationId}")

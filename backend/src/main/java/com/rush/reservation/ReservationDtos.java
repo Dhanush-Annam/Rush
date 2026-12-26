@@ -2,6 +2,7 @@ package com.rush.reservation;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -13,7 +14,7 @@ public final class ReservationDtos {
     public record HoldSeatRequest(
             @NotNull UUID eventId,
             @NotNull UUID seatId,
-            @NotBlank String userId,
+            @NotBlank @Size(max = 100) String userId,
             HoldStrategy strategy
     ) {}
 
@@ -31,7 +32,7 @@ public final class ReservationDtos {
     ) {}
 
     public record ReleaseSeatRequest(
-            @NotBlank String userId,
+            @NotBlank @Size(max = 100) String userId,
             @NotNull UUID holdToken
     ) {}
 

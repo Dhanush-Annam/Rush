@@ -2,6 +2,7 @@ package com.rush.payment;
 
 import com.rush.common.ApiException;
 import com.rush.config.RushProperties;
+import com.rush.config.SecretValidator;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Mac;
@@ -11,6 +12,8 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Verifies HMAC-SHA256 webhook signatures in {@code X-Rush-Signature: t=<epoch>,v1=<hex>} format
@@ -31,10 +34,15 @@ public class PaymentWebhookSignatureService {
         this.clock = clock;
         String configured = properties.security().webhookSecret();
         boolean enforce = properties.security().enforceWebhookSignature();
-        if (enforce && (configured == null || configured.length() < 32 || configured.startsWith("change-me-"))) {
-            throw new IllegalStateException("RUSH_WEBHOOK_SECRET must be >= 32 chars when enforce-webhook-signature=true");
+        if (enforce) {
+            SecretValidator.validateStrict("RUSH_WEBHOOK_SECRET", configured);
+            SecretValidator.validateDistinct(List.of(
+                    Map.entry("RUSH_WEBHOOK_SECRET", configured),
+                    Map.entry("RUSH_ADMISSION_SECRET", properties.admission().secret() == null ? "" : properties.admission().secret()),
+                    Map.entry("RUSH_SESSION_SECRET", properties.security().sessionSecret() == null ? "" : properties.security().sessionSecret())
+            ));
         }
-        this.secret = (configured == null || configured.isBlank()) ? null : configured.getBytes(StandardCharsets.UTF_8);
+        this.secret = (configured == null || configured.isBlank()) ? null : configured.trim().getBytes(StandardCharsets.UTF_8);
     }
 
     public String sign(long timestampEpochSeconds, String rawBody) {

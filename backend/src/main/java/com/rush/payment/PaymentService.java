@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -80,12 +81,24 @@ public class PaymentService {
             WebhookOutcome outcome = txTemplate.execute(status ->
                     executeWebhookTransaction(effectiveKey, request));
 
-            // Publish SSE update ONLY after PostgreSQL transaction commits.
-            if (outcome != null && !outcome.response().replayed() && outcome.eventId() != null) {
-                if ("CONFIRMED".equals(outcome.response().reservationStatus())) {
-                    eventStreamHub.publishSeatUpdate(outcome.eventId(), outcome.seatId(), "BOOKED", null);
-                } else if ("PAYMENT_FAILED".equals(outcome.response().reservationStatus())) {
-                    eventStreamHub.publishSeatUpdate(outcome.eventId(), outcome.seatId(), "AVAILABLE", null);
+            // Perform Redis gate release, metric updates, and SSE publication ONLY after PostgreSQL
+            // commits successfully and ONLY when this transaction actually changed the owned seat.
+            if (outcome != null && !outcome.response().replayed()) {
+                if ("SUCCEEDED".equals(outcome.paymentStatus())) {
+                    confirmedCounter.increment();
+                } else if ("FAILED".equals(outcome.paymentStatus())) {
+                    failedCounter.increment();
+                } else if ("REFUND_REQUIRED".equals(outcome.paymentStatus())) {
+                    refundRequiredCounter.increment();
+                }
+
+                if (outcome.eventId() != null && outcome.seatStateChanged()) {
+                    redisSeatGate.release(outcome.eventId(), outcome.seatId(), outcome.holdToken());
+                    if ("CONFIRMED".equals(outcome.response().reservationStatus())) {
+                        eventStreamHub.publishSeatUpdate(outcome.eventId(), outcome.seatId(), "BOOKED", null);
+                    } else if ("PAYMENT_FAILED".equals(outcome.response().reservationStatus())) {
+                        eventStreamHub.publishSeatUpdate(outcome.eventId(), outcome.seatId(), "AVAILABLE", null);
+                    }
                 }
             }
 
@@ -119,7 +132,7 @@ public class PaymentService {
         );
         if (!claim.owner()) {
             PaymentWebhookResponse cached = claim.cachedResponse().orElseThrow();
-            return new WebhookOutcome(null, null, new PaymentWebhookResponse(
+            return new WebhookOutcome(null, null, null, false, null, new PaymentWebhookResponse(
                     cached.paymentId(),
                     cached.reservationId(),
                     cached.providerPaymentId(),
@@ -130,10 +143,19 @@ public class PaymentService {
             ));
         }
 
+        // Serialize concurrent requests sharing the same providerPaymentId even when they use
+        // different Idempotency-Keys, avoiding unique-constraint 500s and yielding a clean replay.
+        // Uses 64-bit hashtextextended with a dedicated namespace prefix distinct from hold locks.
+        jdbc.queryForObject(
+                "SELECT pg_advisory_xact_lock(hashtextextended('rush:provider_payment:' || :providerPaymentId, 0))::text",
+                new MapSqlParameterSource("providerPaymentId", request.providerPaymentId()),
+                String.class
+        );
+
         // Secondary uniqueness guard if a caller sent a new Idempotency-Key for the same providerPaymentId.
         List<ExistingPayment> existing = jdbc.query("""
                 SELECT p.id, p.reservation_id, p.provider_payment_id, p.status AS payment_status,
-                       r.status AS reservation_status, p.created_at
+                       p.failure_reason, r.status AS reservation_status, r.user_id, r.hold_token, p.created_at
                 FROM payments p
                 JOIN reservations r ON r.id = p.reservation_id
                 WHERE p.provider_payment_id = :providerPaymentId
@@ -143,16 +165,33 @@ public class PaymentService {
                         rs.getObject("reservation_id", UUID.class),
                         rs.getString("provider_payment_id"),
                         rs.getString("payment_status"),
+                        rs.getString("failure_reason"),
                         rs.getString("reservation_status"),
+                        rs.getString("user_id"),
+                        rs.getObject("hold_token", UUID.class),
                         rs.getTimestamp("created_at").toInstant()
                 ));
         if (!existing.isEmpty()) {
             ExistingPayment p = existing.getFirst();
+            boolean sameOwnerAndRes = p.reservationId().equals(request.reservationId())
+                    && p.userId().equals(request.userId())
+                    && p.holdToken().equals(request.holdToken());
+            boolean sameOutcome = request.succeed()
+                    ? ("SUCCEEDED".equals(p.paymentStatus()) || "REFUND_REQUIRED".equals(p.paymentStatus()) || "REFUNDED".equals(p.paymentStatus()))
+                    && (request.failureReason() == null || request.failureReason().isBlank())
+                    : "FAILED".equals(p.paymentStatus())
+                    && Objects.equals(normalizeFailureReason(p.failureReason()), normalizeFailureReason(request.failureReason()));
+            if (!sameOwnerAndRes || !sameOutcome) {
+                throw ApiException.unprocessable(
+                        "IDEMPOTENCY_KEY_REUSED",
+                        "Provider payment ID was already used with different reservation, outcome, or failure reason"
+                );
+            }
             PaymentWebhookResponse replay = new PaymentWebhookResponse(
                     p.id(), p.reservationId(), p.providerPaymentId(), p.paymentStatus(), p.reservationStatus(), true, p.createdAt()
             );
             idempotencyService.complete(IDEMPOTENCY_SCOPE, idempotencyKey, 200, replay);
-            return new WebhookOutcome(null, null, replay);
+            return new WebhookOutcome(null, null, null, false, null, replay);
         }
 
         ReservationRow res = jdbc.query("""
@@ -182,8 +221,16 @@ public class PaymentService {
         Instant now = Instant.now(clock);
         int maxAttempts = properties.outbox().maxAttempts();
         PaymentWebhookResponse response;
+        String paymentStatus;
+        boolean seatStateChanged = false;
 
         if (!request.succeed()) {
+            if (!"HELD".equals(res.status())) {
+                throw ApiException.conflict(
+                        "INVALID_RESERVATION_STATE",
+                        "Cannot record payment failure for reservation in state " + res.status()
+                );
+            }
             // Payment failed: release the seat ONLY if our fencing token still owns it.
             jdbc.update("""
                     INSERT INTO payments (id, reservation_id, provider_payment_id, amount_cents, status, failure_reason)
@@ -193,9 +240,9 @@ public class PaymentService {
                     .addValue("reservationId", res.id())
                     .addValue("providerPaymentId", request.providerPaymentId())
                     .addValue("amountCents", res.priceCents())
-                    .addValue("reason", request.failureReason() == null ? "DECLINED" : request.failureReason()));
+                    .addValue("reason", normalizeFailureReason(request.failureReason())));
 
-            jdbc.update("""
+            int releasedRows = jdbc.update("""
                     UPDATE seats
                     SET status = 'AVAILABLE',
                         hold_token = NULL,
@@ -209,6 +256,7 @@ public class PaymentService {
                     """, new MapSqlParameterSource()
                     .addValue("seatId", res.seatId())
                     .addValue("holdToken", res.holdToken()));
+            seatStateChanged = releasedRows == 1;
 
             jdbc.update("""
                     UPDATE reservations
@@ -233,9 +281,8 @@ public class PaymentService {
                     maxAttempts
             );
 
-            redisSeatGate.release(res.eventId(), res.seatId(), res.holdToken());
-            failedCounter.increment();
-            response = new PaymentWebhookResponse(paymentId, res.id(), request.providerPaymentId(), "FAILED", "PAYMENT_FAILED", false, now);
+            paymentStatus = "FAILED";
+            response = new PaymentWebhookResponse(paymentId, res.id(), request.providerPaymentId(), paymentStatus, "PAYMENT_FAILED", false, now);
         } else {
             // Payment succeeded: attempt atomic compare-and-swap HELD -> BOOKED guarded by hold_token AND held_until >= now().
             int bookedRows = jdbc.update("""
@@ -257,6 +304,7 @@ public class PaymentService {
                     .addValue("userId", res.userId()));
 
             if (bookedRows == 1) {
+                seatStateChanged = true;
                 jdbc.update("""
                         UPDATE reservations
                         SET status = 'CONFIRMED',
@@ -289,22 +337,25 @@ public class PaymentService {
                         maxAttempts
                 );
 
-                // Safe to clear gate now; seat is permanently BOOKED in PostgreSQL.
-                redisSeatGate.clear(res.eventId(), res.seatId());
-                confirmedCounter.increment();
-                response = new PaymentWebhookResponse(paymentId, res.id(), request.providerPaymentId(), "SUCCEEDED", "CONFIRMED", false, now);
+                paymentStatus = "SUCCEEDED";
+                response = new PaymentWebhookResponse(paymentId, res.id(), request.providerPaymentId(), paymentStatus, "CONFIRMED", false, now);
             } else {
-                // Late-payment / expired-hold race! Never oversell: record REFUND_REQUIRED + emit compensating outbox event.
+                // Late-payment / expired-hold / already-confirmed race! Never oversell or emit a
+                // contradictory reservation status: record REFUND_REQUIRED + compensating outbox event.
+                String refundReason = "CONFIRMED".equals(res.status())
+                        ? "RESERVATION_ALREADY_CONFIRMED"
+                        : "HOLD_EXPIRED_BEFORE_CONFIRM";
                 jdbc.update("""
                         INSERT INTO payments (id, reservation_id, provider_payment_id, amount_cents, status, failure_reason)
-                        VALUES (:id, :reservationId, :providerPaymentId, :amountCents, 'REFUND_REQUIRED', 'HOLD_EXPIRED_BEFORE_CONFIRM')
+                        VALUES (:id, :reservationId, :providerPaymentId, :amountCents, 'REFUND_REQUIRED', :reason)
                         """, new MapSqlParameterSource()
                         .addValue("id", paymentId)
                         .addValue("reservationId", res.id())
                         .addValue("providerPaymentId", request.providerPaymentId())
-                        .addValue("amountCents", res.priceCents()));
+                        .addValue("amountCents", res.priceCents())
+                        .addValue("reason", refundReason));
 
-                jdbc.update("""
+                int updatedRes = jdbc.update("""
                         UPDATE reservations
                         SET status = 'REFUND_REQUIRED',
                             released_at = COALESCE(released_at, now()),
@@ -312,6 +363,7 @@ public class PaymentService {
                         WHERE id = :reservationId
                           AND status IN ('HELD', 'EXPIRED')
                         """, new MapSqlParameterSource("reservationId", res.id()));
+                String resultingReservationStatus = updatedRes == 1 ? "REFUND_REQUIRED" : res.status();
 
                 outboxRepository.enqueue(
                         "PAYMENT_REFUND_REQUESTED",
@@ -324,21 +376,32 @@ public class PaymentService {
                                 "seatId", res.seatId().toString(),
                                 "userId", res.userId(),
                                 "providerPaymentId", request.providerPaymentId(),
-                                "reason", "HOLD_EXPIRED_BEFORE_CONFIRM"
+                                "reason", refundReason
                         ),
                         maxAttempts
                 );
 
-                refundRequiredCounter.increment();
-                response = new PaymentWebhookResponse(paymentId, res.id(), request.providerPaymentId(), "REFUND_REQUIRED", "REFUND_REQUIRED", false, now);
+                paymentStatus = "REFUND_REQUIRED";
+                response = new PaymentWebhookResponse(paymentId, res.id(), request.providerPaymentId(), paymentStatus, resultingReservationStatus, false, now);
             }
         }
 
         idempotencyService.complete(IDEMPOTENCY_SCOPE, idempotencyKey, 200, response);
-        return new WebhookOutcome(res.eventId(), res.seatId(), response);
+        return new WebhookOutcome(res.eventId(), res.seatId(), res.holdToken(), seatStateChanged, paymentStatus, response);
     }
 
-    private record WebhookOutcome(UUID eventId, UUID seatId, PaymentWebhookResponse response) {}
+    private static String normalizeFailureReason(String raw) {
+        return (raw == null || raw.isBlank()) ? "DECLINED" : raw.trim();
+    }
+
+    private record WebhookOutcome(
+            UUID eventId,
+            UUID seatId,
+            UUID holdToken,
+            boolean seatStateChanged,
+            String paymentStatus,
+            PaymentWebhookResponse response
+    ) {}
 
     private record PaymentFingerprint(
             UUID reservationId,
@@ -354,7 +417,10 @@ public class PaymentService {
             UUID reservationId,
             String providerPaymentId,
             String paymentStatus,
+            String failureReason,
             String reservationStatus,
+            String userId,
+            UUID holdToken,
             Instant createdAt
     ) {}
 

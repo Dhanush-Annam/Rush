@@ -67,6 +67,7 @@ public class ReservationService {
         Timer.Sample sample = Timer.start();
         UUID holdToken = UUID.randomUUID();
         boolean acquiredRedisGate = false;
+        boolean pgCommitted = false;
 
         try {
             if (strategy == HoldStrategy.REDIS_GATE_POSTGRES) {
@@ -78,6 +79,7 @@ public class ReservationService {
 
             HoldSeatResponse response = txTemplate.execute(status ->
                     executeHoldInTransaction(request, strategy, holdToken, holdTtl));
+            pgCommitted = true;
 
             holdSuccessCounter.increment();
             if (response != null) {
@@ -85,7 +87,7 @@ public class ReservationService {
             }
             return response;
         } catch (RuntimeException ex) {
-            if (acquiredRedisGate) {
+            if (acquiredRedisGate && !pgCommitted) {
                 // Only release if PostgreSQL did not commit this holdToken.
                 redisSeatGate.release(request.eventId(), request.seatId(), holdToken);
             }
@@ -142,7 +144,14 @@ public class ReservationService {
             );
         }
 
-        Instant expiresAt = Instant.now(clock).plus(holdTtl);
+        // Derive hold expiry from PostgreSQL's transaction clock so held_until / expires_at
+        // always align with DB-side expiry comparisons even under app/DB clock skew.
+        Timestamp dbExpiresAt = jdbc.queryForObject(
+                "SELECT now() + (:ttlMillis * interval '1 millisecond')",
+                new MapSqlParameterSource("ttlMillis", Math.max(1L, holdTtl.toMillis())),
+                Timestamp.class
+        );
+        Instant expiresAt = dbExpiresAt != null ? dbExpiresAt.toInstant() : Instant.now(clock).plus(holdTtl);
         SeatClaim claimed = switch (strategy) {
             case POSTGRES_PESSIMISTIC -> claimWithPessimisticLock(eventId, seatId, userId, holdToken, expiresAt);
             case POSTGRES_CONDITIONAL, REDIS_GATE_POSTGRES -> claimWithConditionalUpdate(eventId, seatId, userId, holdToken, expiresAt);
@@ -234,7 +243,8 @@ public class ReservationService {
 
     private SeatClaim claimWithPessimisticLock(UUID eventId, UUID seatId, String userId, UUID holdToken, Instant expiresAt) {
         String selectSql = """
-                SELECT seat_code, price_cents, status, held_until
+                SELECT seat_code, price_cents,
+                       (status = 'AVAILABLE' OR (status = 'HELD' AND held_until < now())) AS available
                 FROM seats
                 WHERE id = :seatId AND event_id = :eventId
                 FOR UPDATE
@@ -244,16 +254,13 @@ public class ReservationService {
                 .addValue("eventId", eventId), (rs, i) -> new LockedSeatRow(
                 rs.getString("seat_code"),
                 rs.getInt("price_cents"),
-                rs.getString("status"),
-                rs.getTimestamp("held_until") == null ? null : rs.getTimestamp("held_until").toInstant()
+                rs.getBoolean("available")
         ));
         if (rows.isEmpty()) {
             throw ApiException.notFound("SEAT_NOT_FOUND", "Seat not found for event");
         }
         LockedSeatRow seat = rows.getFirst();
-        boolean available = "AVAILABLE".equals(seat.status())
-                || ("HELD".equals(seat.status()) && seat.heldUntil() != null && seat.heldUntil().isBefore(Instant.now(clock)));
-        if (!available) {
+        if (!seat.available()) {
             throw ApiException.conflict("SEAT_UNAVAILABLE", "Seat is already held or booked");
         }
 
@@ -276,7 +283,7 @@ public class ReservationService {
     }
 
     public ReservationView releaseHold(UUID reservationId, ReleaseSeatRequest request) {
-        ReservationView view = txTemplate.execute(status -> {
+        ReleaseOutcome outcome = txTemplate.execute(status -> {
             List<SeatTarget> rows = jdbc.query("""
                     SELECT event_id, seat_id, user_id, hold_token, status
                     FROM reservations
@@ -300,7 +307,7 @@ public class ReservationService {
                 throw ApiException.conflict("INVALID_RESERVATION_STATE", "Reservation cannot be released from state " + res.status());
             }
 
-            jdbc.update("""
+            int releasedRows = jdbc.update("""
                     UPDATE seats
                     SET status = 'AVAILABLE',
                         hold_token = NULL,
@@ -321,15 +328,18 @@ public class ReservationService {
                         released_at = now(),
                         updated_at = now()
                     WHERE id = :reservationId
+                      AND status = 'HELD'
                     """, new MapSqlParameterSource("reservationId", reservationId));
 
-            redisSeatGate.release(res.eventId(), res.seatId(), res.holdToken());
-            return findReservationByIdInternal(reservationId).orElseThrow();
+            ReservationView view = findReservationByIdInternal(reservationId).orElseThrow();
+            return new ReleaseOutcome(view, res.eventId(), res.seatId(), res.holdToken(), releasedRows == 1);
         });
-        if (view != null) {
-            eventStreamHub.publishSeatUpdate(view.eventId(), view.seatId(), "AVAILABLE", null);
+        // Release Redis gate and emit SSE only after PostgreSQL commits and only when this hold owned the seat.
+        if (outcome != null && outcome.seatStateChanged()) {
+            redisSeatGate.release(outcome.eventId(), outcome.seatId(), outcome.holdToken());
+            eventStreamHub.publishSeatUpdate(outcome.eventId(), outcome.seatId(), "AVAILABLE", null);
         }
-        return view;
+        return outcome == null ? null : outcome.view();
     }
 
     /**
@@ -354,8 +364,9 @@ public class ReservationService {
                     rs.getString("status")
             ));
 
+            List<SeatTarget> changed = new java.util.ArrayList<>(expired.size());
             for (SeatTarget seat : expired) {
-                jdbc.update("""
+                int updated = jdbc.update("""
                         UPDATE seats
                         SET status = 'AVAILABLE',
                             hold_token = NULL,
@@ -380,15 +391,19 @@ public class ReservationService {
                           AND status = 'HELD'
                         """, new MapSqlParameterSource("holdToken", seat.holdToken()));
 
-                redisSeatGate.release(seat.eventId(), seat.seatId(), seat.holdToken());
+                if (updated == 1) {
+                    changed.add(seat);
+                }
             }
-            return expired;
+            return changed;
         });
 
         int count = reapedSeats == null ? 0 : reapedSeats.size();
         if (count > 0) {
             holdExpiredReapedCounter.increment(count);
+            // Release Redis gates and emit SSE only after PostgreSQL commit succeeds.
             for (SeatTarget seat : reapedSeats) {
+                redisSeatGate.release(seat.eventId(), seat.seatId(), seat.holdToken());
                 eventStreamHub.publishSeatUpdate(seat.eventId(), seat.seatId(), "AVAILABLE", null);
             }
         }
@@ -431,7 +446,9 @@ public class ReservationService {
 
     private record SeatClaim(String seatCode, int priceCents) {}
 
-    private record LockedSeatRow(String seatCode, int priceCents, String status, Instant heldUntil) {}
+    private record LockedSeatRow(String seatCode, int priceCents, boolean available) {}
+
+    private record ReleaseOutcome(ReservationView view, UUID eventId, UUID seatId, UUID holdToken, boolean seatStateChanged) {}
 
     private record EventPolicy(int maxSeatsPerUser, String status) {}
 

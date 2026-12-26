@@ -48,6 +48,9 @@ public class PlatformStatsService {
             boolean chaosEnabled,
             boolean demoUsersSeeded,
             boolean enforceAuth,
+            boolean admissionEnforced,
+            boolean webhookSignatureEnforced,
+            boolean demoCheckoutEnabled,
             Instant computedAt
     ) {}
 
@@ -90,6 +93,9 @@ public class PlatformStatsService {
                 properties.chaos().enabled(),
                 Boolean.TRUE.equals(properties.seedDemoUsers()),
                 properties.security().enforceAuth(),
+                properties.admission().enforce(),
+                properties.security().enforceWebhookSignature(),
+                properties.demoCheckout().enabled(),
                 Instant.now()
         ));
     }

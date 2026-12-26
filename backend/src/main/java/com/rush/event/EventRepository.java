@@ -33,6 +33,12 @@ public class EventRepository {
     }
 
     public List<EventSummary> findAllSummaries() {
+        return findAllSummaries(50, 0);
+    }
+
+    public List<EventSummary> findAllSummaries(int limit, int offset) {
+        int safeLimit = Math.min(Math.max(limit, 1), 100);
+        int safeOffset = Math.max(offset, 0);
         String sql = """
                 SELECT e.id, e.slug, e.name, e.venue, e.category, e.description, e.organizer, e.status, e.currency,
                        e.starts_at, e.sale_starts_at, e.total_seats, e.max_seats_per_user,
@@ -47,8 +53,11 @@ public class EventRepository {
                 ORDER BY
                     CASE e.status WHEN 'LIVE' THEN 0 WHEN 'SCHEDULED' THEN 1 ELSE 2 END,
                     e.starts_at ASC
+                LIMIT :limit OFFSET :offset
                 """;
-        return jdbc.query(sql, (rs, rowNum) -> mapSummary(rs));
+        return jdbc.query(sql, new MapSqlParameterSource()
+                .addValue("limit", safeLimit)
+                .addValue("offset", safeOffset), (rs, rowNum) -> mapSummary(rs));
     }
 
     public Optional<EventSummary> findSummaryById(UUID eventId) {

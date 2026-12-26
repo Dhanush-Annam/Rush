@@ -12,12 +12,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/payments")
 public class PaymentController {
+
+    private static final int MAX_WEBHOOK_BODY_BYTES = 16 * 1024;
+    private static final int MAX_IDEMPOTENCY_KEY_LEN = 160;
 
     private final PaymentService paymentService;
     private final PaymentWebhookSignatureService signatureService;
@@ -40,6 +44,16 @@ public class PaymentController {
             @RequestHeader(value = "X-Rush-Signature", required = false) String signature,
             @RequestBody String rawBody
     ) {
+        if (rawBody != null && rawBody.getBytes(StandardCharsets.UTF_8).length > MAX_WEBHOOK_BODY_BYTES) {
+            throw ApiException.payloadTooLarge("PAYLOAD_TOO_LARGE", "Webhook payload exceeds maximum allowed size");
+        }
+        if (idempotencyKey != null && idempotencyKey.trim().length() > MAX_IDEMPOTENCY_KEY_LEN) {
+            throw ApiException.badRequest(
+                    "VALIDATION_ERROR",
+                    "Idempotency-Key must be at most " + MAX_IDEMPOTENCY_KEY_LEN + " characters"
+            );
+        }
+
         signatureService.verifyIfRequired(signature, rawBody);
 
         PaymentWebhookRequest request;
