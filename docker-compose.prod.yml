@@ -77,14 +77,23 @@ services:
       RUSH_SESSION_SECRET: ${RUSH_SESSION_SECRET:?Set RUSH_SESSION_SECRET (>=32 chars) in .env.prod}
       RUSH_WEBHOOK_SECRET: ${RUSH_WEBHOOK_SECRET:?Set RUSH_WEBHOOK_SECRET (>=32 chars) in .env.prod}
       RUSH_CORS_ORIGINS: https://${RUSH_DOMAIN:?Set RUSH_DOMAIN in .env.prod}
-      # Defaults below match strict prod. For a public UI-driven resume sandbox where visitors
-      # click the simulated Checkout button from their browser, set these two to false in .env.prod:
-      RUSH_ADMISSION_ENFORCE: ${RUSH_ADMISSION_ENFORCE:-true}
-      RUSH_ENFORCE_WEBHOOK_SIGNATURE: ${RUSH_ENFORCE_WEBHOOK_SIGNATURE:-true}
-      # Always keep chaos & seeded demo accounts disabled on public deployments.
+      # Strict security is always enforced in public deployments. Browser visitors use
+      # the authenticated, rate-limited simulated endpoint POST /api/demo/checkout (no charge);
+      # POST /api/payments/webhook stays strictly HMAC-signed for server-to-server callers.
+      RUSH_ADMISSION_ENFORCE: "true"
+      RUSH_ENFORCE_WEBHOOK_SIGNATURE: "true"
+      RUSH_ENFORCE_AUTH: "true"
+      RUSH_RATE_LIMIT_FAIL_CLOSED: "true"
+      RUSH_COOKIE_SECURE: "true"
+      RUSH_SESSION_TTL_SECONDS: ${RUSH_SESSION_TTL_SECONDS:-3600}
+      RUSH_SSE_MAX_CONNECTIONS: ${RUSH_SSE_MAX_CONNECTIONS:-200}
+      RUSH_SSE_MAX_PER_IP: ${RUSH_SSE_MAX_PER_IP:-10}
+      RUSH_SSE_MAX_PER_EVENT: ${RUSH_SSE_MAX_PER_EVENT:-100}
+      RUSH_SSE_EMITTER_TIMEOUT_MS: ${RUSH_SSE_EMITTER_TIMEOUT_MS:-300000}
       RUSH_CHAOS_ENABLED: "false"
       RUSH_SEED_DEMO_USERS: "false"
-      RUSH_ENFORCE_AUTH: "true"
+      RUSH_DEMO_CHECKOUT_ENABLED: ${RUSH_DEMO_CHECKOUT_ENABLED:-true}
+      RUSH_TRUSTED_PROXIES: ${RUSH_TRUSTED_PROXIES:-127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       RUSH_HOLD_STRATEGY: REDIS_GATE_POSTGRES
       HIKARI_MAX_POOL_SIZE: ${HIKARI_MAX_POOL_SIZE:-20}
     depends_on:

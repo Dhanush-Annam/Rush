@@ -13,5 +13,9 @@
     reverse_proxy frontend:80 {
         # Preserve real-time Server-Sent Events (SSE) without response buffering
         flush_interval -1
+        # Overwrite any client-supplied forwarding headers at the TLS edge
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
     }
 }

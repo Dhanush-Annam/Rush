@@ -1,8 +1,10 @@
 # Environment & secrets
 .env
 .env.*
+.env.vps-small
 !.env.example
 !.env.prod.example
+!.env.vps-small.example
 *.local
 
 # Java / Maven
@@ -15,6 +17,15 @@ backend/.mvn/wrapper/maven-wrapper.jar
 frontend/node_modules/
 frontend/dist/
 
+# Playwright artifacts
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.playwright/
+test-results/
+playwright-report/
+blob-report/
+
 # IDEs & OS
 .idea/
 .vscode/
@@ -24,3 +35,6 @@ Thumbs.db
 
 # Generated loadtest reports
 loadtest/results/
+
+# Local VPS image export artifacts (keep outside source tree)
+deploy/dist/

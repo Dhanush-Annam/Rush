@@ -59,10 +59,14 @@ services:
       RUSH_HOLD_STRATEGY: ${RUSH_HOLD_STRATEGY:-POSTGRES_CONDITIONAL}
       RUSH_ENFORCE_AUTH: ${RUSH_ENFORCE_AUTH:-false}
       RUSH_ENFORCE_WEBHOOK_SIGNATURE: ${RUSH_ENFORCE_WEBHOOK_SIGNATURE:-false}
+      RUSH_RATE_LIMIT_FAIL_CLOSED: ${RUSH_RATE_LIMIT_FAIL_CLOSED:-false}
+      RUSH_COOKIE_SECURE: ${RUSH_COOKIE_SECURE:-false}
+      RUSH_SESSION_TTL_SECONDS: ${RUSH_SESSION_TTL_SECONDS:-7200}
+      RUSH_DEMO_CHECKOUT_ENABLED: ${RUSH_DEMO_CHECKOUT_ENABLED:-true}
       RUSH_CHAOS_ENABLED: ${RUSH_CHAOS_ENABLED:-true}
       RUSH_CORS_ORIGINS: ${RUSH_CORS_ORIGINS:-http://localhost:*}
     ports:
-      - "${SERVER_PORT:-8080}:8080"
+      - "127.0.0.1:${SERVER_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -83,7 +87,7 @@ services:
       dockerfile: Dockerfile
     container_name: rush-frontend
     ports:
-      - "${FRONTEND_PORT:-3000}:80"
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
     depends_on:
       backend:
         condition: service_healthy
