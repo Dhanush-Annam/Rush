@@ -12,8 +12,10 @@ export type ScenarioType =
 
 export type AppView =
   | 'events'
+  | 'event-detail'
   | 'booking'
   | 'tickets'
+  | 'architecture'
   | 'chaos'
   | 'ops'
   | 'organizer';
@@ -125,6 +127,10 @@ export interface PaymentWebhookResponse {
   reservationStatus: string;
   replayed: boolean;
   processedAt: string;
+}
+
+export interface DemoCheckoutResponse extends PaymentWebhookResponse {
+  simulated: boolean;
 }
 
 export interface TicketView {
@@ -244,6 +250,9 @@ export interface PlatformOverview {
   chaosEnabled: boolean;
   demoUsersSeeded: boolean;
   enforceAuth: boolean;
+  admissionEnforced: boolean;
+  webhookSignatureEnforced: boolean;
+  demoCheckoutEnabled: boolean;
   computedAt: string;
 }
 

@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { ApiError, api, setStoredToken } from '../api';
+import { ApiError, api } from '../api';
 import type { UserView } from '../types';
 
 interface Props {
   demoUsersSeeded: boolean;
+  currentUser: UserView | null;
   onClose: () => void;
   onAuthenticated: (user: UserView) => void;
 }
 
-export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) {
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function AuthModal({ demoUsersSeeded, currentUser, onClose, onAuthenticated }: Props) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -17,12 +21,39 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusables = Array.from(
+          modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
+
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      returnFocusRef.current?.focus();
+    };
   }, [onClose]);
 
   async function submit(e: React.FormEvent) {
@@ -34,7 +65,6 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
         mode === 'login'
           ? await api.login({ email, password })
           : await api.register({ email, displayName, password });
-      setStoredToken(res.token);
       onAuthenticated(res.user);
       onClose();
     } catch (err) {
@@ -47,10 +77,12 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={modalRef}
         className="auth-modal-split"
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-modal-title"
+        data-testid="auth-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="auth-visual">
@@ -62,22 +94,11 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
           />
           <div className="auth-visual-scrim" aria-hidden="true" />
           <div className="auth-visual-content">
-            <div className="subtle mono" style={{ marginBottom: 8 }}>
-              Secured box office
-            </div>
-            <h3
-              style={{
-                margin: '0 0 8px',
-                fontFamily: 'var(--font-display)',
-                fontSize: 22,
-                fontWeight: 500,
-                lineHeight: 1.2,
-              }}
-            >
-              Front-row access, zero double bookings
+            <h3 className="auth-visual-title">
+              Your tickets, ready at the door
             </h3>
-            <p className="muted" style={{ margin: 0, color: 'var(--text-2)' }}>
-              Sign in to manage verified QR tickets or unlock organizer and chaos console controls.
+            <p className="auth-visual-desc">
+              Reserve seats, keep track of your passes, and manage event access from one place.
             </p>
           </div>
         </div>
@@ -86,17 +107,34 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
           <div className="panel-head" style={{ marginBottom: 16 }}>
             <div>
               <h2 id="auth-modal-title">{mode === 'login' ? 'Sign in to Rush' : 'Create account'}</h2>
-              <div className="subtle">PBKDF2-HMAC-SHA256 + signed session token</div>
+              <div className="subtle">
+                {mode === 'login'
+                  ? 'Access your reservations and digital tickets'
+                  : 'Get started in seconds with a free demo account'}
+              </div>
             </div>
-            <button className="btn btn-sm" onClick={onClose} aria-label="Close">
+            <button className="btn btn-sm" onClick={onClose} aria-label="Close dialog">
               <X size={16} strokeWidth={1.5} />
             </button>
           </div>
 
-          <div className="subtabs" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+          {currentUser && (
+            <div className="notice" style={{ fontSize: 12, marginBottom: 12 }} role="status">
+              Signed in as <strong className="mono">{currentUser.email}</strong>. Submitting below switches accounts.
+            </div>
+          )}
+
+          <div
+            className="subtabs"
+            role="tablist"
+            aria-label="Authentication mode"
+            style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}
+          >
             <button
               className={`subtab ${mode === 'login' ? 'active' : ''}`}
               type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
               onClick={() => {
                 setMode('login');
                 setError(null);
@@ -107,6 +145,8 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
             <button
               className={`subtab ${mode === 'register' ? 'active' : ''}`}
               type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
               onClick={() => {
                 setMode('register');
                 setEmail('');
@@ -128,6 +168,7 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
                   id="auth-name"
                   type="text"
                   required
+                  autoFocus
                   minLength={2}
                   maxLength={80}
                   value={displayName}
@@ -142,6 +183,7 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
                 id="auth-email"
                 type="email"
                 required
+                autoFocus={mode === 'login'}
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -162,15 +204,15 @@ export function AuthModal({ demoUsersSeeded, onClose, onAuthenticated }: Props) 
               />
             </div>
 
-            <button className="btn btn-primary" type="submit" disabled={busy} style={{ marginTop: 4 }}>
-              {busy ? 'Authenticating' : mode === 'login' ? 'Sign in' : 'Create account'}
+            <button className="btn btn-primary" type="submit" disabled={busy} style={{ marginTop: 4, minHeight: 42 }}>
+              {busy ? 'Signing in…' : mode === 'login' ? 'Sign in' : 'Create account'}
             </button>
           </form>
 
           {mode === 'login' && demoUsersSeeded && (
-            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+            <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
               <div className="subtle" style={{ marginBottom: 8 }}>
-                Local dev sandbox accounts (disabled in prod profile)
+                Local demo accounts (disabled in production)
               </div>
               <div className="row">
                 <button

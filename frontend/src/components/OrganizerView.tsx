@@ -171,6 +171,7 @@ export function OrganizerView({ events, user, demoUsersSeeded, onOpenAuth, onEve
                     <td>
                       <select
                         disabled={!isAdmin || busy}
+                        aria-label={`Lifecycle status for ${ev.name}`}
                         value={ev.status === 'SOLD_OUT' ? 'LIVE' : ev.status}
                         onChange={(e) => handleStatus(ev.id, e.target.value)}
                         style={{ height: 32, fontSize: 12, minWidth: 128 }}

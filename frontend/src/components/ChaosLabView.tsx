@@ -185,11 +185,13 @@ export function ChaosLabView({
           Chaos &amp; concurrency lab
         </h1>
         <p className="muted" style={{ margin: '0 auto 24px', maxWidth: 420, fontSize: 14, lineHeight: 1.6 }}>
-          Bounded virtual-thread stress tests and event resets mutate live inventory and require an authenticated admin session with audit logging.
+          {user
+            ? `Signed in as ${user.email} (${user.role}). Bounded virtual-thread stress tests and event resets require an ADMIN account.`
+            : 'Bounded virtual-thread stress tests and event resets mutate live inventory and require an authenticated admin session with audit logging.'}
         </p>
         <button className="btn btn-primary" onClick={onOpenAuth}>
           <Lock size={16} strokeWidth={1.5} />
-          Sign in as organizer
+          {user ? 'Switch to organizer account' : 'Sign in as organizer'}
         </button>
       </div>
     );
@@ -475,7 +477,9 @@ export function ChaosLabView({
       <div className="panel">
         <div className="panel-head">
           <h2>Persisted run history</h2>
-          <span className="subtle mono">{history.length} saved in PostgreSQL</span>
+          <span className="subtle mono">
+            {history.length} saved in PostgreSQL{history.length >= 30 ? ' (latest 30)' : ''}
+          </span>
         </div>
         {history.length === 0 ? (
           <div className="muted">No persisted runs yet. Run a scenario above to generate telemetry</div>

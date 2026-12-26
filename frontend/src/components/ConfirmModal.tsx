@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
 
 interface Props {
@@ -18,17 +18,43 @@ export function ConfirmModal({
   onConfirm,
   onCancel,
 }: Props) {
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape') {
+        onCancel();
+        return;
+      }
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusables = Array.from(
+          modalRef.current.querySelectorAll<HTMLElement>('button:not([disabled])'),
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      returnFocusRef.current?.focus();
+    };
   }, [onCancel]);
 
   return (
     <div className="modal-backdrop" onClick={onCancel}>
       <div
+        ref={modalRef}
         className="modal"
         role="dialog"
         aria-modal="true"
@@ -40,6 +66,7 @@ export function ConfirmModal({
             size={18}
             strokeWidth={1.5}
             style={{ color: danger ? 'var(--bad)' : 'var(--warn)', flexShrink: 0 }}
+            aria-hidden="true"
           />
           <h2 id="confirm-modal-title" style={{ margin: 0, fontSize: 16 }}>
             {title}

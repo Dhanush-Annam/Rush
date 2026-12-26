@@ -1,51 +1,58 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Calendar,
+  Compass,
   MapPin,
-  Plus,
+  QrCode,
   Search,
-  Users,
+  Ticket,
 } from 'lucide-react';
-import { formatDateShort, formatMoney } from '../api';
-import type { EventSummary, PlatformOverview } from '../types';
+import { formatMoney } from '../api';
+import {
+  formatEventCategoryLabel,
+  formatEventStatusLabel,
+  getConsumerEventDescription,
+  getDateLockupParts,
+  isKnownDemoFixture,
+} from '../eventCopy';
+import type { EventSummary } from '../types';
 import { EventArtwork } from './EventArtwork';
 
 interface Props {
   events: EventSummary[];
-  stats: PlatformOverview | null;
   loading: boolean;
   onOpenEvent: (eventId: string) => void;
-  onOpenChaos: (eventId: string) => void;
-  onOpenOrganizer: () => void;
+  onOpenArchitecture: () => void;
 }
 
 const CATEGORIES = ['ALL', 'CONCERT', 'FESTIVAL', 'SPORTS', 'WORKSHOP'];
 
 type SortMode = 'soonest' | 'price_asc' | 'availability';
 
-function statusDotClass(status: string): string {
+function statusTone(status: string): string {
   if (status === 'LIVE') return 'ok';
   if (status === 'SCHEDULED') return 'warn';
   if (status === 'SOLD_OUT') return 'bad';
   return '';
 }
 
-function statusLabel(status: string): string {
-  if (status === 'LIVE') return 'On sale';
-  if (status === 'SCHEDULED') return 'Upcoming';
-  if (status === 'SOLD_OUT') return 'Sold out';
-  if (status === 'ENDED') return 'Ended';
-  return status.charAt(0) + status.slice(1).toLowerCase().replace(/_/g, ' ');
+function DateLockup({ iso, variant = 'paper' }: { iso: string; variant?: 'paper' | 'stage' }) {
+  const parts = getDateLockupParts(iso);
+  return (
+    <div className={`date-lockup ${variant}`} aria-label={`${parts.day} ${parts.month} ${parts.year}`}>
+      <span className="date-lockup-day">{parts.day}</span>
+      <span className="date-lockup-my">
+        {parts.month} {parts.year}
+      </span>
+    </div>
+  );
 }
 
 export function EventsCatalogView({
   events,
-  stats,
   loading,
   onOpenEvent,
-  onOpenChaos,
-  onOpenOrganizer,
+  onOpenArchitecture,
 }: Props) {
   const [category, setCategory] = useState('ALL');
   const [query, setQuery] = useState('');
@@ -80,14 +87,19 @@ export function EventsCatalogView({
     });
   }, [events, category, query, sortBy, isFiltering, featured]);
 
-  const featuredPct = featured
-    ? Math.round((featured.availableSeats / Math.max(1, featured.totalSeats)) * 100)
-    : 0;
+  // Asymmetric editorial rhythm: 1 wide spotlight ticket stub + balanced 2-column poster grid.
+  const useSpotlightLayout = !isFiltering && sortBy === 'soonest' && filtered.length >= 5;
+  const spotlightEvent = useSpotlightLayout
+    ? filtered.find((e) => e.status === 'LIVE' && e.availableSeats > 0) ?? filtered[0]
+    : null;
+  const gridEvents = spotlightEvent
+    ? filtered.filter((e) => e.id !== spotlightEvent.id)
+    : filtered;
 
   return (
-    <div>
+    <div className="catalog-page">
       {featured && (
-        <section className="hero-fullbleed" aria-label="Featured live event">
+        <section className="hero-marquee" aria-label="Featured event">
           <EventArtwork
             slug={featured.slug}
             category={featured.category}
@@ -99,104 +111,122 @@ export function EventsCatalogView({
 
           <div className="container hero-inner">
             <div className="hero-content">
-              <div className="hero-eyebrow">
-                <span className={`dot ${statusDotClass(featured.status)}`} />
-                <span>{statusLabel(featured.status)} · {featured.category.charAt(0) + featured.category.slice(1).toLowerCase()}</span>
+              <div className="hero-status-line">
+                <span className={`dot ${statusTone(featured.status)}`} aria-hidden="true" />
+                <span>{formatEventStatusLabel(featured.status)}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatEventCategoryLabel(featured.category)}</span>
+                {isKnownDemoFixture(featured.slug) && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Interactive demo</span>
+                  </>
+                )}
               </div>
 
               <h1 className="hero-title">{featured.name}</h1>
 
-              <p className="hero-desc">
-                {featured.description ||
-                  'High-demand seat release backed by PostgreSQL fencing tokens and a FIFO waiting room.'}
-              </p>
-
-              <div className="hero-meta">
-                <span>
-                  <MapPin size={16} strokeWidth={1.5} />
-                  {featured.venue}
-                </span>
-                <span>
-                  <Calendar size={16} strokeWidth={1.5} />
-                  {formatDateShort(featured.startsAt)}
-                </span>
-                <span>
-                  <Users size={16} strokeWidth={1.5} />
-                  Up to {featured.maxSeatsPerUser} {featured.maxSeatsPerUser === 1 ? 'seat' : 'seats'} per account
-                </span>
-              </div>
+              <p className="hero-desc">{getConsumerEventDescription(featured)}</p>
 
               <div className="hero-actions">
-                <button className="btn btn-primary btn-lg" onClick={() => onOpenEvent(featured.id)}>
-                  Book seats
-                  <ArrowRight size={16} strokeWidth={1.5} />
+                <button
+                  className="btn btn-primary btn-lg"
+                  data-testid="hero-event-cta"
+                  onClick={() => onOpenEvent(featured.id)}
+                >
+                  View event &amp; seats
+                  <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
                 </button>
-                <button className="btn btn-quiet btn-lg" onClick={() => onOpenChaos(featured.id)}>
-                  Open Chaos Lab
-                </button>
+                <a className="btn btn-stage-outline btn-lg" href="#upcoming-releases">
+                  Browse lineup
+                </a>
               </div>
             </div>
 
-            <aside className="hero-stat-strip" aria-label="Live inventory">
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <span className="subtle">Available seats</span>
-                {stats !== null && (
-                  <span className={`status-text mono ${stats.oversoldSeats === 0 ? 'ok' : 'bad'}`}>
-                    {stats.oversoldSeats} oversold
-                  </span>
-                )}
-              </div>
-              <div className="stat-value ok mono">
-                {featured.availableSeats}
-                <span style={{ fontSize: 14, color: 'var(--text-3)' }}> / {featured.totalSeats}</span>
-              </div>
-              <div className="progress-track">
-                <div
-                  className={`progress-fill ${featuredPct < 20 ? 'bad' : featuredPct < 50 ? 'warn' : ''}`}
-                  style={{ width: `${featuredPct}%` }}
-                />
-              </div>
-              <div
-                className="row"
-                style={{
-                  justifyContent: 'space-between',
-                  paddingTop: 12,
-                  borderTop: '1px solid var(--border)',
-                  fontSize: 13,
-                }}
-              >
-                <span className="subtle">From</span>
-                <span className="mono" style={{ fontWeight: 500 }}>
-                  {formatMoney(featured.minPriceCents, featured.currency)}
+            <div className="hero-stub-strip" aria-label="Featured event summary">
+              <DateLockup iso={featured.startsAt} variant="stage" />
+              <div className="hero-stub-divider" aria-hidden="true" />
+              <div className="hero-stub-detail">
+                <span className="hero-stub-label">Venue</span>
+                <span className="hero-stub-value">
+                  <MapPin size={14} strokeWidth={1.5} aria-hidden="true" />
+                  {featured.venue}
                 </span>
               </div>
-            </aside>
+              <div className="hero-stub-divider" aria-hidden="true" />
+              <div className="hero-stub-detail">
+                <span className="hero-stub-label">Starting from</span>
+                <span className="hero-stub-value mono">
+                  {featured.minPriceCents === 0
+                    ? 'Free entry'
+                    : formatMoney(featured.minPriceCents, featured.currency)}
+                </span>
+              </div>
+              <div className="hero-stub-divider" aria-hidden="true" />
+              <div className="hero-stub-detail">
+                <span className="hero-stub-label">Seats open</span>
+                <span className={`hero-stub-value mono ${featured.availableSeats < 15 ? 'warn-stage' : ''}`}>
+                  {featured.availableSeats === 0
+                    ? 'Sold out'
+                    : `${featured.availableSeats} of ${featured.totalSeats}`}
+                </span>
+              </div>
+            </div>
           </div>
         </section>
       )}
 
-      <section className="container catalog-body">
+      <section className="promise-strip" aria-label="How Rush works in three steps">
+        <div className="container promise-strip-inner">
+          <div className="promise-step">
+            <Compass size={18} strokeWidth={1.6} className="promise-icon" aria-hidden="true" />
+            <div>
+              <strong>Discover live events</strong>
+              <span>Concerts, matches, festivals, and workshops</span>
+            </div>
+          </div>
+          <div className="promise-step">
+            <Ticket size={18} strokeWidth={1.6} className="promise-icon" aria-hidden="true" />
+            <div>
+              <strong>Pick your exact seat</strong>
+              <span>Live seat chart with clear pricing before you confirm</span>
+            </div>
+          </div>
+          <div className="promise-step">
+            <QrCode size={18} strokeWidth={1.6} className="promise-icon" aria-hidden="true" />
+            <div>
+              <strong>Get your digital pass</strong>
+              <span>Printable QR ticket ready to show at the gate</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="container catalog-body" id="upcoming-releases">
         <div className="section-header-row">
           <div>
             <h2 className="section-heading">Upcoming releases</h2>
             <p className="section-sub">
-              Live seat counts synced over Server-Sent Events
+              Browse the current lineup below. Simulated checkout only — no real charges are ever made.
             </p>
           </div>
-          <span className="subtle mono">{filtered.length} showing</span>
+          <span className="catalog-count mono">{filtered.length} showing</span>
         </div>
 
         <div className="filter-bar">
-          <div className="filter-pills">
-            {CATEGORIES.map((c) => (
-              <button
-                key={c}
-                className={`filter-pill ${category === c ? 'active' : ''}`}
-                onClick={() => setCategory(c)}
-              >
-                {c === 'ALL' ? 'All' : c.charAt(0) + c.slice(1).toLowerCase()}
-              </button>
-            ))}
+          <div className="filter-tabs-scroll">
+            <div className="filter-tabs" role="group" aria-label="Filter by category">
+              {CATEGORIES.map((c) => (
+                <button
+                  key={c}
+                  className={`filter-tab ${category === c ? 'active' : ''}`}
+                  aria-pressed={category === c}
+                  onClick={() => setCategory(c)}
+                >
+                  {formatEventCategoryLabel(c)}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="filter-controls">
@@ -209,38 +239,33 @@ export function EventsCatalogView({
               <option value="price_asc">Lowest price</option>
               <option value="availability">Most seats</option>
             </select>
-            <div style={{ position: 'relative', width: 224, maxWidth: '100%' }}>
-              <Search
-                size={16}
-                strokeWidth={1.5}
-                style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-3)' }}
-              />
+            <div className="search-wrap">
+              <Search size={15} strokeWidth={1.6} aria-hidden="true" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search"
                 aria-label="Search events or venues"
-                style={{ width: '100%', paddingLeft: 36 }}
               />
             </div>
           </div>
         </div>
 
         {loading && events.length === 0 ? (
-          <div className="event-grid" aria-busy="true">
-            {[1, 2, 3].map((k) => (
-              <div className="panel" key={k} style={{ height: 320, opacity: 0.45 }} />
+          <div className="event-grid-balanced" aria-busy="true">
+            {[1, 2, 3, 4].map((k) => (
+              <div className="event-skeleton" key={k} />
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="panel" style={{ textAlign: 'center', padding: '48px 24px' }}>
-            <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 8 }}>No matching events</div>
-            <p className="muted" style={{ margin: '0 auto 16px', maxWidth: 360 }}>
+          <div className="empty-state-paper">
+            <div className="empty-state-title">No matching events</div>
+            <p className="muted" style={{ margin: '0 auto 18px', maxWidth: 360 }}>
               No releases matched your current filter or search term.
             </p>
             <button
-              className="btn btn-sm"
+              className="btn btn-primary btn-sm"
               onClick={() => {
                 setCategory('ALL');
                 setQuery('');
@@ -250,171 +275,166 @@ export function EventsCatalogView({
             </button>
           </div>
         ) : (
-          <div className="event-grid">
-            {filtered.map((ev) => {
-              const pct = Math.round((ev.availableSeats / Math.max(1, ev.totalSeats)) * 100);
-              const soldOut = ev.status === 'SOLD_OUT';
+          <div className="catalog-feed">
+            {spotlightEvent && (() => {
+              const soldOut = spotlightEvent.status === 'SOLD_OUT' || spotlightEvent.availableSeats === 0;
               return (
                 <article
-                  className="event-card"
-                  key={ev.id}
-                  onClick={() => onOpenEvent(ev.id)}
+                  className="event-spotlight event-card"
+                  key={spotlightEvent.id}
+                  onClick={() => onOpenEvent(spotlightEvent.id)}
                 >
-                  <div className="event-poster">
+                  <div className="event-spotlight-media">
                     <EventArtwork
-                      slug={ev.slug}
-                      category={ev.category}
-                      alt={ev.name}
+                      slug={spotlightEvent.slug}
+                      category={spotlightEvent.category}
+                      alt={spotlightEvent.name}
                       className="event-poster-img"
                     />
-                    <div className="event-poster-scrim" aria-hidden="true" />
-                    <div className="event-poster-badges">
-                      <span className="tag">{ev.category.charAt(0) + ev.category.slice(1).toLowerCase()}</span>
-                      <span className={`tag ${statusDotClass(ev.status)}`}>
-                        <span className={`dot ${statusDotClass(ev.status)}`} />
-                        {statusLabel(ev.status)}
-                      </span>
-                    </div>
                   </div>
 
-                  <div className="event-card-body">
-                    <div>
-                      <h3>{ev.name}</h3>
-                      <div className="subtle" style={{ marginTop: 4 }}>{ev.organizer}</div>
-                    </div>
-
-                    <div className="event-card-meta">
-                      <span>
-                        <MapPin size={16} strokeWidth={1.5} />
-                        {ev.venue}
-                      </span>
-                      <span>
-                        <Calendar size={16} strokeWidth={1.5} />
-                        {formatDateShort(ev.startsAt)}
-                      </span>
-                    </div>
-
-                    <div>
-                      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-                        <span className="subtle">Remaining seats</span>
-                        <span className="mono" style={{ fontSize: 12 }}>
-                          {ev.availableSeats} / {ev.totalSeats}
+                  <div className="event-spotlight-stub">
+                    <div className="event-spotlight-top">
+                      <DateLockup iso={spotlightEvent.startsAt} />
+                      <div className="event-meta-inline">
+                        <span className={`status-inline ${statusTone(spotlightEvent.status)}`}>
+                          <span className={`dot ${statusTone(spotlightEvent.status)}`} aria-hidden="true" />
+                          {formatEventStatusLabel(spotlightEvent.status)}
                         </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatEventCategoryLabel(spotlightEvent.category)}</span>
                       </div>
-                      <div className="progress-track">
-                        <div
-                          className={`progress-fill ${pct < 20 ? 'bad' : pct < 50 ? 'warn' : ''}`}
-                          style={{ width: `${pct}%` }}
-                        />
+                    </div>
+
+                    <div className="event-spotlight-copy">
+                      <h3 className="event-spotlight-title">{spotlightEvent.name}</h3>
+                      <p className="event-spotlight-desc">{getConsumerEventDescription(spotlightEvent)}</p>
+                      <div className="event-card-venue">
+                        <MapPin size={14} strokeWidth={1.6} aria-hidden="true" />
+                        <span>{spotlightEvent.venue} · {spotlightEvent.organizer}</span>
                       </div>
                     </div>
 
                     <div className="event-card-foot">
                       <div>
-                        <div className="subtle">From</div>
-                        <div className="mono" style={{ fontSize: 15, fontWeight: 500 }}>
-                          {formatMoney(ev.minPriceCents, ev.currency)}
+                        <div className="event-card-price mono">
+                          {spotlightEvent.minPriceCents === 0
+                            ? 'Free'
+                            : `From ${formatMoney(spotlightEvent.minPriceCents, spotlightEvent.currency)}`}
+                        </div>
+                        <div className="event-card-avail">
+                          {soldOut
+                            ? 'Sold out'
+                            : `${spotlightEvent.availableSeats} of ${spotlightEvent.totalSeats} seats open`}
                         </div>
                       </div>
                       <button
-                        className="btn btn-sm"
+                        className="btn btn-primary btn-sm"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onOpenEvent(ev.id);
+                          onOpenEvent(spotlightEvent.id);
                         }}
                       >
-                        {soldOut ? 'View chart' : 'Select seats'}
+                        {soldOut ? 'View chart' : 'View event'}
+                        <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
                 </article>
               );
-            })}
+            })()}
 
-            {!isFiltering && filtered.length % 3 === 2 && (
-              <article className="host-card" onClick={onOpenOrganizer}>
-                <Plus size={18} strokeWidth={1.5} style={{ color: 'var(--text-2)' }} />
-                <div>
-                  <h3 style={{ margin: '0 0 8px', fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 500 }}>
-                    Publish an event
-                  </h3>
-                  <p className="muted" style={{ margin: 0, maxWidth: 260 }}>
-                    Configure VIP, Gold, and Silver rows with live seating preview in Organizer studio.
-                  </p>
-                </div>
-                <button
-                  className="btn btn-sm"
-                  style={{ marginTop: 4 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenOrganizer();
-                  }}
-                >
-                  Open studio
-                </button>
-              </article>
-            )}
+            <div className={useSpotlightLayout ? 'event-grid-balanced' : 'event-grid'}>
+              {gridEvents.map((ev) => {
+                const pct = Math.round((ev.availableSeats / Math.max(1, ev.totalSeats)) * 100);
+                const soldOut = ev.status === 'SOLD_OUT' || ev.availableSeats === 0;
+                const lowLeft = !soldOut && pct < 25;
+                return (
+                  <article
+                    className="event-card poster-card"
+                    key={ev.id}
+                    onClick={() => onOpenEvent(ev.id)}
+                  >
+                    <div className="event-poster">
+                      <EventArtwork
+                        slug={ev.slug}
+                        category={ev.category}
+                        alt={ev.name}
+                        className="event-poster-img"
+                      />
+                    </div>
+
+                    <div className="event-card-body">
+                      <div className="poster-card-head">
+                        <DateLockup iso={ev.startsAt} />
+                        <div className="poster-card-title-col">
+                          <div className="event-meta-inline">
+                            <span className={`status-inline ${statusTone(ev.status)}`}>
+                              <span className={`dot ${statusTone(ev.status)}`} aria-hidden="true" />
+                              {formatEventStatusLabel(ev.status)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatEventCategoryLabel(ev.category)}</span>
+                          </div>
+                          <h3>{ev.name}</h3>
+                          <div className="event-card-venue">
+                            <MapPin size={13} strokeWidth={1.6} aria-hidden="true" />
+                            <span>{ev.venue}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="event-card-foot">
+                        <div>
+                          <div className="event-card-price mono">
+                            {ev.minPriceCents === 0 ? 'Free' : `From ${formatMoney(ev.minPriceCents, ev.currency)}`}
+                          </div>
+                          <div className={`event-card-avail ${lowLeft ? 'low' : soldOut ? 'sold' : ''}`}>
+                            {soldOut
+                              ? 'Sold out'
+                              : lowLeft
+                              ? `Only ${ev.availableSeats} left`
+                              : `${ev.availableSeats} of ${ev.totalSeats} seats open`}
+                          </div>
+                        </div>
+                        <button
+                          className="card-action-link"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenEvent(ev.id);
+                          }}
+                        >
+                          <span>{soldOut ? 'View chart' : 'View event'}</span>
+                          <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
 
-      {stats && (
-        <section className="proof-section" aria-label="Live database metrics">
-          <div className="container proof-grid">
-            <div>
-              <div className="subtle mono">Live from PostgreSQL</div>
-              <h2 className="proof-title">Built to stay exact when thousands click at once</h2>
-              <p className="page-desc" style={{ marginBottom: 24 }}>
-                Every figure on the right is queried directly from PostgreSQL across {stats.totalEvents} events and {stats.simulationRuns} saved simulation {stats.simulationRuns === 1 ? 'run' : 'runs'}.
-              </p>
-              <button
-                className="btn btn-quiet"
-                onClick={() => featured && onOpenChaos(featured.id)}
-              >
-                Inspect Chaos Lab
-                <ArrowRight size={16} strokeWidth={1.5} />
-              </button>
-            </div>
-
-            <div className="proof-stats">
-              <div className="proof-stat">
-                <div className="proof-num" style={{ color: stats.oversoldSeats === 0 ? 'var(--ok)' : 'var(--bad)' }}>
-                  {stats.oversoldSeats}
-                </div>
-                <div className="proof-lbl">
-                  Duplicate confirmed seats across {stats.confirmedReservations} bookings
-                </div>
-              </div>
-              <div className="proof-stat">
-                <div className="proof-num">
-                  {stats.peakRps !== null ? Math.round(stats.peakRps).toLocaleString() : '—'}
-                </div>
-                <div className="proof-lbl">
-                  {stats.peakRps !== null
-                    ? `Peak measured RPS (${stats.simulationRuns} saved ${stats.simulationRuns === 1 ? 'run' : 'runs'})`
-                    : 'Peak RPS (run a scenario in Chaos Lab)'}
-                </div>
-              </div>
-              <div className="proof-stat">
-                <div className="proof-num">
-                  {stats.bestHotSeatP95Ms !== null ? `${stats.bestHotSeatP95Ms.toFixed(1)} ms` : '—'}
-                </div>
-                <div className="proof-lbl">
-                  {stats.bestHotSeatP95Ms !== null
-                    ? 'Best hot-seat P95 latency measured'
-                    : 'Hot-seat P95 (not yet measured in this DB)'}
-                </div>
-              </div>
-              <div className="proof-stat">
-                <div className="proof-num">{stats.ticketsIssued}</div>
-                <div className="proof-lbl">
-                  Tickets issued · {stats.totalDuplicateReplays} replays · {stats.totalCrashesRecovered} recoveries
-                </div>
-              </div>
-            </div>
+      <section className="case-bridge-section" aria-labelledby="bridge-heading">
+        <div className="container case-bridge-inner">
+          <div className="case-bridge-copy">
+            <h2 id="bridge-heading" className="case-bridge-title">
+              Built so two people never get the same seat
+            </h2>
+            <p className="case-bridge-desc">
+              Try booking any event above with simulated checkout and no real charges. Curious about the seat locking, waiting room, payment safety, and crash recovery tests underneath?
+            </p>
           </div>
-        </section>
-      )}
+          <div className="case-bridge-actions">
+            <button className="btn btn-primary btn-lg" onClick={onOpenArchitecture}>
+              How Rush works
+              <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

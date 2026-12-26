@@ -2,15 +2,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
+  BookOpen,
   LogOut,
+  Menu,
   PlusSquare,
   RefreshCw,
   Terminal,
+  X,
   Zap,
 } from 'lucide-react';
-import { ApiError, api, getStoredToken, setStoredToken } from './api';
+import { ApiError, api, clearLegacyStoredToken, hasSessionCookie } from './api';
+import { nextSseReconnectDelayMs, shouldReconnectSse } from './sse';
+import { ArchitectureView } from './components/ArchitectureView';
 import { AuthModal } from './components/AuthModal';
 import { ChaosLabView } from './components/ChaosLabView';
+import { EventDetailView } from './components/EventDetailView';
 import { EventsCatalogView } from './components/EventsCatalogView';
 import { Footer } from './components/Footer';
 import { OpsLedgerView } from './components/OpsLedgerView';
@@ -29,6 +35,11 @@ import type {
 
 const CONSOLE_VIEWS = new Set<AppView>(['chaos', 'ops', 'organizer']);
 
+interface PendingAuthNav {
+  view: AppView;
+  eventId?: string;
+}
+
 export function App() {
   const initialRoute = parseRoute(window.location.pathname);
   const [view, setView] = useState<AppView>(initialRoute.view);
@@ -38,19 +49,32 @@ export function App() {
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState(initialRoute.eventId ?? '');
   const [seats, setSeats] = useState<SeatView[]>([]);
+  const [seatsLoading, setSeatsLoading] = useState(false);
+  const [seatsError, setSeatsError] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<EventMetricsSnapshot | null>(null);
   const [liveFeed, setLiveFeed] = useState<{ id: number; seatId: string; status: string; ts: string }[]>([]);
-  const [sseConnected, setSseConnected] = useState(false);
+  const [queueSignal, setQueueSignal] = useState(0);
+  const [sseState, setSseState] = useState<'connected' | 'syncing' | 'offline'>('syncing');
+  const [sseRetryKey, setSseRetryKey] = useState(0);
   const [user, setUser] = useState<UserView | null>(null);
+  const [ticketsPollAt, setTicketsPollAt] = useState(0);
+  const [highlightReservationId, setHighlightReservationId] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [pendingAuthNav, setPendingAuthNav] = useState<PendingAuthNav | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const metricsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeUserId = user?.email ?? 'guest-demo';
   const isConsoleMode = CONSOLE_VIEWS.has(view);
+  const isAdmin = user?.role === 'ADMIN';
+  const isBookingStep = view === 'booking';
 
   const navigate = useCallback((nextView: AppView, eventId?: string, replace = false) => {
     setView(nextView);
-    const targetPath = buildPath(nextView, eventId ?? (nextView === 'booking' ? selectedEventId : undefined));
+    setMobileMenuOpen(false);
+    const resolvedEventId =
+      eventId ?? (nextView === 'booking' || nextView === 'event-detail' ? selectedEventId : undefined);
+    const targetPath = buildPath(nextView, resolvedEventId);
     if (window.location.pathname !== targetPath) {
       if (replace) {
         window.history.replaceState({}, '', targetPath);
@@ -67,6 +91,7 @@ export function App() {
     const onPopState = () => {
       const route = parseRoute(window.location.pathname);
       setView(route.view);
+      setMobileMenuOpen(false);
       if (route.eventId) {
         setSelectedEventId(route.eventId);
       }
@@ -76,8 +101,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (getStoredToken()) {
-      api.me().then(setUser).catch(() => setStoredToken(null));
+    clearLegacyStoredToken();
+    if (hasSessionCookie()) {
+      api.me().then(setUser).catch(() => setUser(null));
     }
   }, []);
 
@@ -100,21 +126,31 @@ export function App() {
         return flagship?.id || '';
       });
     } catch (err) {
-      const msg = err instanceof ApiError ? err.displayMessage : 'Failed to load events';
+      const msg = err instanceof ApiError ? err.displayMessage : 'Unable to load upcoming events.';
       setEventsError(msg);
     } finally {
       setEventsLoading(false);
     }
   }, []);
 
-  const loadEventData = useCallback(async (eventId: string) => {
+  const loadEventData = useCallback(async (eventId: string, showSpinner = false) => {
     if (!eventId) return;
-    const [seatList, metricSnap] = await Promise.all([
-      api.listSeats(eventId),
-      api.getMetrics(eventId),
-    ]);
-    setSeats(seatList);
-    setMetrics(metricSnap);
+    if (showSpinner) setSeatsLoading(true);
+    setSeatsError(null);
+    try {
+      const [seatList, metricSnap] = await Promise.all([
+        api.listSeats(eventId),
+        api.getMetrics(eventId),
+      ]);
+      setSeats(seatList);
+      setMetrics(metricSnap);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.displayMessage : 'Unable to load seat availability.';
+      setSeatsError(msg);
+      throw err;
+    } finally {
+      if (showSpinner) setSeatsLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -132,70 +168,169 @@ export function App() {
 
   useEffect(() => {
     if (!selectedEventId) return;
-    loadEventData(selectedEventId).catch((err) => {
-      const msg = err instanceof ApiError ? err.displayMessage : 'Failed to load event inventory';
-      setEventsError(msg);
+    loadEventData(selectedEventId, true).catch(() => {
+      // seatsError is already populated for inline retry UX
     });
 
-    // Keep SSE stream open only on live box-office views to avoid idle connections in Console mode.
-    if (view !== 'events' && view !== 'booking') {
+    // Keep SSE stream open only on live box-office views to avoid idle connections in Console/case-study views.
+    if (view !== 'events' && view !== 'event-detail' && view !== 'booking') {
       return;
     }
 
-    const es = new EventSource(`/api/events/${selectedEventId}/stream`);
-    es.addEventListener('connected', () => setSseConnected(true));
-    es.addEventListener('seat-update', (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          seatId: string;
-          status: SeatView['status'];
-          heldUntil?: string;
-        };
-        setSeats((prev) =>
-          prev.map((s) =>
-            s.id === data.seatId
-              ? { ...s, status: data.status, heldUntil: data.heldUntil ?? null }
-              : s,
-          ),
-        );
-        setLiveFeed((prev) =>
-          [
-            {
-              id: Date.now() + Math.random(),
-              seatId: data.seatId,
-              status: data.status,
-              ts: new Date().toLocaleTimeString('en-IN'),
-            },
-            ...prev,
-          ].slice(0, 8),
-        );
-        scheduleMetricsRefresh(selectedEventId);
-      } catch {
-        // ignore malformed SSE frame
+    let disposed = false;
+    let activeSource: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+    let hasConnectedOnce = false;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
       }
-    });
-    es.addEventListener('event-refresh', () => {
+    };
+
+    const closeSource = () => {
+      if (activeSource) {
+        activeSource.close();
+        activeSource = null;
+      }
+    };
+
+    const refetchAuthoritativeState = () => {
       loadEventData(selectedEventId).catch(() => {});
-      loadEvents();
-    });
-    es.onerror = () => setSseConnected(false);
+      setQueueSignal((n) => n + 1);
+      api.getPlatformOverview().then(setStats).catch(() => {});
+    };
+
+    const scheduleReconnect = () => {
+      if (disposed || reconnectTimer) return;
+      if (!shouldReconnectSse(attempt, document.hidden)) {
+        setSseState(document.hidden ? 'syncing' : 'offline');
+        return;
+      }
+      const delay = nextSseReconnectDelayMs(attempt);
+      attempt += 1;
+      setSseState('syncing');
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (!disposed && !document.hidden) {
+          connect();
+        }
+      }, delay);
+    };
+
+    const connect = () => {
+      if (disposed || document.hidden) return;
+      closeSource();
+      clearReconnectTimer();
+
+      const es = new EventSource(`/api/events/${selectedEventId}/stream`, { withCredentials: true });
+      activeSource = es;
+
+      es.addEventListener('connected', () => {
+        if (disposed || activeSource !== es) return;
+        const isReconnect = hasConnectedOnce;
+        hasConnectedOnce = true;
+        attempt = 0;
+        setSseState('connected');
+        // SSE is best-effort (non-durable), so always refetch authoritative state after reconnect.
+        if (isReconnect) {
+          refetchAuthoritativeState();
+        }
+      });
+      es.addEventListener('seat-update', (ev) => {
+        if (disposed || activeSource !== es) return;
+        try {
+          const data = JSON.parse((ev as MessageEvent).data) as {
+            seatId: string;
+            status: SeatView['status'];
+            heldUntil?: string;
+          };
+          setSeats((prev) =>
+            prev.map((s) =>
+              s.id === data.seatId
+                ? { ...s, status: data.status, heldUntil: data.heldUntil ?? null }
+                : s,
+            ),
+          );
+          setLiveFeed((prev) =>
+            [
+              {
+                id: Date.now() + Math.random(),
+                seatId: data.seatId,
+                status: data.status,
+                ts: new Date().toLocaleTimeString('en-IN'),
+              },
+              ...prev,
+            ].slice(0, 8),
+          );
+          scheduleMetricsRefresh(selectedEventId);
+        } catch {
+          // ignore malformed SSE frame
+        }
+      });
+      es.addEventListener('queue-update', () => {
+        if (disposed || activeSource !== es) return;
+        setQueueSignal((n) => n + 1);
+      });
+      es.addEventListener('event-refresh', () => {
+        if (disposed || activeSource !== es) return;
+        refetchAuthoritativeState();
+        loadEvents();
+      });
+      es.onerror = () => {
+        if (disposed || activeSource !== es) return;
+        closeSource();
+        scheduleReconnect();
+      };
+    };
+
+    const onVisibilityChange = () => {
+      if (disposed) return;
+      if (document.hidden) {
+        clearReconnectTimer();
+        closeSource();
+        setSseState('syncing');
+      } else {
+        attempt = 0;
+        refetchAuthoritativeState();
+        connect();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    connect();
 
     return () => {
-      setSseConnected(false);
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      clearReconnectTimer();
+      closeSource();
+      setSseState('syncing');
       if (metricsTimerRef.current) {
         clearTimeout(metricsTimerRef.current);
         metricsTimerRef.current = null;
       }
-      es.close();
     };
-  }, [selectedEventId, view, loadEventData, loadEvents, scheduleMetricsRefresh]);
+  }, [selectedEventId, view, sseRetryKey, loadEventData, loadEvents, scheduleMetricsRefresh]);
 
   const handleRefresh = useCallback(() => {
     loadEvents();
     if (selectedEventId) {
       loadEventData(selectedEventId).catch(() => {});
     }
-  }, [selectedEventId, loadEvents, loadEventData]);
+    api.getPlatformOverview().then(setStats).catch(() => {});
+    if (sseState === 'offline') {
+      setSseRetryKey((n) => n + 1);
+    }
+  }, [selectedEventId, sseState, loadEvents, loadEventData]);
+
+  function openEventDetail(eventId: string) {
+    setLiveFeed([]);
+    setSelectedEventId(eventId);
+    navigate('event-detail', eventId);
+  }
 
   function openEventBooking(eventId: string) {
     setLiveFeed([]);
@@ -203,15 +338,36 @@ export function App() {
     navigate('booking', eventId);
   }
 
-  function openEventChaos(eventId: string) {
-    setSelectedEventId(eventId);
-    navigate('chaos');
+  function promptAuthFor(target?: PendingAuthNav) {
+    setPendingAuthNav(target ?? null);
+    setAuthOpen(true);
   }
 
-  function signOut() {
-    setStoredToken(null);
-    setUser(null);
+  function handleAuthenticated(authedUser: UserView) {
+    setUser(authedUser);
+    if (pendingAuthNav) {
+      const target = pendingAuthNav;
+      setPendingAuthNav(null);
+      if (target.eventId) {
+        setSelectedEventId(target.eventId);
+      }
+      navigate(target.view, target.eventId);
+    }
   }
+
+  async function signOut() {
+    try {
+      await api.logout();
+    } catch {
+      // Clear local session state even if network or Redis logout fails.
+    } finally {
+      clearLegacyStoredToken();
+      setUser(null);
+      setMobileMenuOpen(false);
+    }
+  }
+
+  const selectedEvent = events.find((e) => e.id === selectedEventId) ?? null;
 
   const initials = user
     ? user.displayName
@@ -223,7 +379,10 @@ export function App() {
     : 'G';
 
   return (
-    <div className="site-shell">
+    <div className={`site-shell ${isConsoleMode ? 'mode-console' : 'mode-box-office'}`}>
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
       <header className="topbar">
         <div className="container topbar-inner">
           <div className="topbar-left">
@@ -247,18 +406,11 @@ export function App() {
 
             <nav className="topnav-links" aria-label="Primary navigation">
               <button
-                className={`topnav-link ${view === 'events' ? 'active' : ''}`}
+                className={`topnav-link ${view === 'events' || view === 'event-detail' || view === 'booking' ? 'active' : ''}`}
                 onClick={() => navigate('events')}
                 aria-current={view === 'events' ? 'page' : undefined}
               >
                 Events
-              </button>
-              <button
-                className={`topnav-link ${view === 'booking' ? 'active' : ''}`}
-                onClick={() => navigate('booking', selectedEventId)}
-                aria-current={view === 'booking' ? 'page' : undefined}
-              >
-                Book seats
               </button>
               <button
                 className={`topnav-link ${view === 'tickets' ? 'active' : ''}`}
@@ -267,39 +419,42 @@ export function App() {
               >
                 My tickets
               </button>
+              <button
+                className={`topnav-link ${view === 'architecture' ? 'active' : ''}`}
+                onClick={() => navigate('architecture')}
+                aria-current={view === 'architecture' ? 'page' : undefined}
+              >
+                How it works
+              </button>
             </nav>
           </div>
 
           <div className="topbar-right">
-            {(view === 'events' || view === 'booking') && (
-              <span className="live-indicator" title="Real-time Server-Sent Events stream">
-                <span className={`dot ${sseConnected ? 'ok' : 'warn'}`} />
-                {sseConnected ? 'Live' : 'Syncing'}
-              </span>
-            )}
-
             {isConsoleMode ? (
-              <button className="console-switch" onClick={() => navigate('events')}>
-                <ArrowLeft size={16} strokeWidth={1.5} />
-                <span className="console-switch-label">Box office</span>
+              <button className="console-switch in-console" onClick={() => navigate('events')}>
+                <ArrowLeft size={15} strokeWidth={1.5} aria-hidden="true" />
+                <span>Box office</span>
               </button>
-            ) : (
-              <button className="console-switch" onClick={() => navigate('chaos')}>
-                <Terminal size={16} strokeWidth={1.5} />
-                <span className="console-switch-label">Console</span>
-              </button>
-            )}
+            ) : isAdmin ? (
+              <>
+                <button className="console-switch" onClick={() => navigate('chaos')}>
+                  <Terminal size={15} strokeWidth={1.5} aria-hidden="true" />
+                  <span>Console</span>
+                </button>
+                <span className="topbar-divider" aria-hidden="true" />
+              </>
+            ) : null}
 
-            <button className="account-btn" onClick={() => setAuthOpen(true)}>
-              <span className="avatar">{initials}</span>
-              <span className="console-switch-label">
+            <button className="account-btn" onClick={() => promptAuthFor()}>
+              <span className="avatar" aria-hidden="true">{initials}</span>
+              <span className="account-label">
                 {user ? user.displayName.split(' ')[0] : 'Sign in'}
               </span>
             </button>
 
             {user && (
               <button
-                className="btn btn-sm btn-ghost"
+                className="btn btn-sm btn-ghost signout-btn"
                 onClick={signOut}
                 title="Sign out"
                 aria-label="Sign out"
@@ -307,33 +462,104 @@ export function App() {
                 <LogOut size={16} strokeWidth={1.5} />
               </button>
             )}
+
+            <button
+              type="button"
+              className="mobile-menu-trigger"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-menu-sheet"
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              onClick={() => setMobileMenuOpen((o) => !o)}
+            >
+              {mobileMenuOpen ? <X size={18} strokeWidth={1.5} /> : <Menu size={18} strokeWidth={1.5} />}
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile navigation strip */}
-      <nav className="mobile-nav-strip" aria-label="Mobile navigation">
-        <button className={`topnav-link ${view === 'events' ? 'active' : ''}`} onClick={() => navigate('events')}>
-          Events
-        </button>
-        <button className={`topnav-link ${view === 'booking' ? 'active' : ''}`} onClick={() => navigate('booking', selectedEventId)}>
-          Book seats
-        </button>
-        <button className={`topnav-link ${view === 'tickets' ? 'active' : ''}`} onClick={() => navigate('tickets')}>
-          My tickets
-        </button>
-        <button className={`topnav-link ${view === 'chaos' ? 'active' : ''}`} onClick={() => navigate('chaos')}>
-          Chaos lab
-        </button>
-        <button className={`topnav-link ${view === 'ops' ? 'active' : ''}`} onClick={() => navigate('ops')}>
-          Ops
-        </button>
-        <button className={`topnav-link ${view === 'organizer' ? 'active' : ''}`} onClick={() => navigate('organizer')}>
-          Organizer
-        </button>
-      </nav>
+      {/* Consumer mobile navigation — hidden during focused booking step to lift seat map above fold */}
+      {!isBookingStep && (
+        <nav className="mobile-nav-strip" aria-label="Mobile navigation">
+          <button
+            className={`topnav-link ${view === 'events' || view === 'event-detail' ? 'active' : ''}`}
+            aria-current={view === 'events' ? 'page' : undefined}
+            onClick={() => navigate('events')}
+          >
+            Events
+          </button>
+          <button
+            className={`topnav-link ${view === 'tickets' ? 'active' : ''}`}
+            aria-current={view === 'tickets' ? 'page' : undefined}
+            onClick={() => navigate('tickets')}
+          >
+            My tickets
+          </button>
+          <button
+            className={`topnav-link ${view === 'architecture' ? 'active' : ''}`}
+            aria-current={view === 'architecture' ? 'page' : undefined}
+            onClick={() => navigate('architecture')}
+          >
+            How it works
+          </button>
+        </nav>
+      )}
 
-      {/* Engineering Console sub-navigation band */}
+      {/* Expandable mobile menu sheet separating engineering & account actions */}
+      {mobileMenuOpen && (
+        <div id="mobile-menu-sheet" className="mobile-menu-sheet" role="region" aria-label="More navigation">
+          <div className="mobile-menu-section-label">Explore</div>
+          <button className="mobile-menu-item" onClick={() => navigate('events')}>
+            Events
+          </button>
+          <button className="mobile-menu-item" onClick={() => navigate('tickets')}>
+            My tickets
+          </button>
+          <button className="mobile-menu-item" onClick={() => navigate('architecture')}>
+            <span className="row" style={{ gap: 8 }}>
+              <BookOpen size={16} strokeWidth={1.5} />
+              How Rush works
+            </span>
+          </button>
+
+          {isAdmin && (
+            <>
+              <div className="mobile-menu-section-label">Admin console</div>
+              <button className="mobile-menu-item" onClick={() => navigate('chaos')}>
+                <span className="row" style={{ gap: 8 }}>
+                  <Zap size={16} strokeWidth={1.5} />
+                  Chaos lab
+                </span>
+              </button>
+              <button className="mobile-menu-item" onClick={() => navigate('ops')}>
+                <span className="row" style={{ gap: 8 }}>
+                  <Activity size={16} strokeWidth={1.5} />
+                  Ops &amp; ledger
+                </span>
+              </button>
+              <button className="mobile-menu-item" onClick={() => navigate('organizer')}>
+                <span className="row" style={{ gap: 8 }}>
+                  <PlusSquare size={16} strokeWidth={1.5} />
+                  Organizer studio
+                </span>
+              </button>
+            </>
+          )}
+
+          {user && (
+            <>
+              <div className="mobile-menu-section-label">Account</div>
+              <button className="mobile-menu-item" onClick={signOut}>
+                <span className="row" style={{ gap: 8 }}>
+                  <LogOut size={16} strokeWidth={1.5} />
+                  Sign out ({user.displayName.split(' ')[0]})
+                </span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Distinct Engineering Console sub-navigation band */}
       {isConsoleMode && (
         <div className="console-banner">
           <div className="container console-banner-inner">
@@ -342,36 +568,36 @@ export function App() {
                 className={`console-tab ${view === 'chaos' ? 'active' : ''}`}
                 onClick={() => navigate('chaos')}
               >
-                <Zap size={16} strokeWidth={1.5} />
+                <Zap size={15} strokeWidth={1.5} />
                 Chaos &amp; concurrency lab
               </button>
               <button
                 className={`console-tab ${view === 'ops' ? 'active' : ''}`}
                 onClick={() => navigate('ops')}
               >
-                <Activity size={16} strokeWidth={1.5} />
+                <Activity size={15} strokeWidth={1.5} />
                 Ops &amp; ledger
               </button>
               <button
                 className={`console-tab ${view === 'organizer' ? 'active' : ''}`}
                 onClick={() => navigate('organizer')}
               >
-                <PlusSquare size={16} strokeWidth={1.5} />
+                <PlusSquare size={15} strokeWidth={1.5} />
                 Organizer studio
               </button>
             </nav>
             <span className="subtle mono">
-              {user?.role === 'ADMIN' ? 'Admin session active' : 'Read-only until admin sign-in'}
+              {isAdmin ? 'Admin session active' : 'Read-only until admin sign-in'}
             </span>
           </div>
         </div>
       )}
 
-      <main className="site-main">
-        {eventsError && (
-          <div className="container" style={{ paddingTop: 20 }}>
-            <div className="notice bad" style={{ justifyContent: 'space-between', marginBottom: 0 }} role="alert">
-              <span>{eventsError}</span>
+      <main id="main-content" className="site-main" tabIndex={-1}>
+        {(eventsError || (view === 'booking' && seatsError)) && (
+          <div className="container" style={{ paddingTop: 16 }}>
+            <div className="notice bad" style={{ justifyContent: 'space-between', marginBottom: 0, flexWrap: 'wrap' }} role="alert">
+              <span>{eventsError || seatsError}</span>
               <button className="btn btn-sm" onClick={handleRefresh}>
                 <RefreshCw size={14} strokeWidth={1.5} />
                 Retry
@@ -380,14 +606,41 @@ export function App() {
           </div>
         )}
 
+        {(view === 'events' || view === 'event-detail' || view === 'booking') && sseState === 'offline' && !eventsError && (
+          <div className="container" style={{ paddingTop: 12 }}>
+            <div className="notice warn" style={{ justifyContent: 'space-between', marginBottom: 0, flexWrap: 'wrap' }} role="status" data-testid="sse-offline-banner">
+              <span>Live seat updates paused. Counts may be slightly behind.</span>
+              <button className="btn btn-sm" onClick={handleRefresh}>
+                <RefreshCw size={14} strokeWidth={1.5} />
+                Reconnect
+              </button>
+            </div>
+          </div>
+        )}
+
         {view === 'events' && (
           <EventsCatalogView
             events={events}
-            stats={stats}
             loading={eventsLoading}
-            onOpenEvent={openEventBooking}
-            onOpenChaos={openEventChaos}
-            onOpenOrganizer={() => navigate('organizer')}
+            onOpenEvent={openEventDetail}
+            onOpenArchitecture={() => navigate('architecture')}
+          />
+        )}
+
+        {view === 'event-detail' && (
+          <EventDetailView
+            event={selectedEvent}
+            loading={eventsLoading}
+            seats={seats}
+            seatsLoading={seatsLoading}
+            holdTtlSeconds={stats?.holdTtlSeconds ?? null}
+            enforceAuth={stats?.enforceAuth ?? false}
+            admissionEnforced={stats?.admissionEnforced ?? false}
+            user={user}
+            onBack={() => navigate('events')}
+            onBookSeats={openEventBooking}
+            onSignInToBook={(eventId) => promptAuthFor({ view: 'booking', eventId })}
+            onOpenArchitecture={() => navigate('architecture')}
           />
         )}
 
@@ -395,33 +648,58 @@ export function App() {
           <VenueBookingView
             events={events}
             selectedEventId={selectedEventId}
-            onSelectEvent={(id) => {
-              setLiveFeed([]);
-              setSelectedEventId(id);
-              navigate('booking', id, true);
-            }}
             seats={seats}
+            seatsLoading={seatsLoading}
             metrics={metrics}
             liveFeed={liveFeed}
+            sseState={sseState}
             activeUserId={activeUserId}
             user={user}
             holdTtlSeconds={stats?.holdTtlSeconds ?? null}
-            chaosEnabled={stats?.chaosEnabled ?? true}
-            onOpenAuth={() => setAuthOpen(true)}
+            chaosEnabled={stats?.chaosEnabled ?? false}
+            enforceAuth={stats?.enforceAuth ?? false}
+            admissionEnforced={stats?.admissionEnforced ?? false}
+            webhookSignatureEnforced={stats?.webhookSignatureEnforced ?? false}
+            demoCheckoutEnabled={stats?.demoCheckoutEnabled ?? true}
+            queueSignal={queueSignal}
+            onOpenAuth={() => promptAuthFor({ view: 'booking', eventId: selectedEventId })}
             onRefresh={handleRefresh}
+            onBackToEvent={() =>
+              selectedEventId ? navigate('event-detail', selectedEventId) : navigate('events')
+            }
             onBackToCatalog={() => navigate('events')}
-            onOpenTickets={() => navigate('tickets')}
+            onOpenTickets={(reservationId?: string) => {
+              setHighlightReservationId(reservationId ?? null);
+              setTicketsPollAt(Date.now());
+              navigate('tickets');
+            }}
+            onCheckoutConfirmed={(reservationId: string) => {
+              setHighlightReservationId(reservationId);
+              setTicketsPollAt(Date.now());
+            }}
           />
         )}
 
         {view === 'tickets' && (
           <div className="container site-main-padded">
             <TicketsView
+              events={events}
               activeUserId={activeUserId}
-              onOpenAuth={() => setAuthOpen(true)}
+              user={user}
+              enforceAuth={stats?.enforceAuth ?? false}
+              justConfirmedAt={ticketsPollAt}
+              highlightReservationId={highlightReservationId}
+              onOpenAuth={() => promptAuthFor({ view: 'tickets' })}
               onGoToEvents={() => navigate('events')}
             />
           </div>
+        )}
+
+        {view === 'architecture' && (
+          <ArchitectureView
+            onBackToEvents={() => navigate('events')}
+            onOpenConsole={() => navigate('chaos')}
+          />
         )}
 
         {view === 'chaos' && (
@@ -432,7 +710,7 @@ export function App() {
               onSelectEvent={setSelectedEventId}
               user={user}
               chaosEnabled={stats?.chaosEnabled ?? true}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => promptAuthFor({ view: 'chaos' })}
               onRefresh={handleRefresh}
             />
           </div>
@@ -442,7 +720,7 @@ export function App() {
           <div className="container site-main-padded">
             <OpsLedgerView
               user={user}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => promptAuthFor({ view: 'ops' })}
             />
           </div>
         )}
@@ -453,7 +731,7 @@ export function App() {
               events={events}
               user={user}
               demoUsersSeeded={stats?.demoUsersSeeded ?? false}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => promptAuthFor({ view: 'organizer' })}
               onEventsChanged={handleRefresh}
             />
           </div>
@@ -461,15 +739,20 @@ export function App() {
       </main>
 
       <Footer
-        stats={stats}
+        mode={isConsoleMode ? 'console' : 'box-office'}
+        isAdmin={isAdmin}
         onNavigate={(v) => navigate(v, v === 'booking' ? selectedEventId : undefined)}
       />
 
       {authOpen && (
         <AuthModal
           demoUsersSeeded={stats?.demoUsersSeeded ?? false}
-          onClose={() => setAuthOpen(false)}
-          onAuthenticated={setUser}
+          currentUser={user}
+          onClose={() => {
+            setAuthOpen(false);
+            setPendingAuthNav(null);
+          }}
+          onAuthenticated={handleAuthenticated}
         />
       )}
     </div>

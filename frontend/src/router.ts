@@ -14,11 +14,18 @@ export function parseRoute(pathname: string): RouteState {
   if (bookMatch && UUID_PATTERN.test(bookMatch[1])) {
     return { view: 'booking', eventId: bookMatch[1] };
   }
+  const detailMatch = clean.match(/^\/events\/([^/]+)$/);
+  if (detailMatch && UUID_PATTERN.test(detailMatch[1])) {
+    return { view: 'event-detail', eventId: detailMatch[1] };
+  }
   if (clean === '/book' || clean === '/booking') {
     return { view: 'booking' };
   }
   if (clean === '/tickets') {
     return { view: 'tickets' };
+  }
+  if (clean === '/architecture' || clean === '/how-it-works') {
+    return { view: 'architecture' };
   }
   if (clean === '/chaos') {
     return { view: 'chaos' };
@@ -36,10 +43,14 @@ export function buildPath(view: AppView, eventId?: string): string {
   switch (view) {
     case 'events':
       return '/';
+    case 'event-detail':
+      return eventId && UUID_PATTERN.test(eventId) ? `/events/${eventId}` : '/';
     case 'booking':
       return eventId && UUID_PATTERN.test(eventId) ? `/events/${eventId}/book` : '/book';
     case 'tickets':
       return '/tickets';
+    case 'architecture':
+      return '/architecture';
     case 'chaos':
       return '/chaos';
     case 'ops':

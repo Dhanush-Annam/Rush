@@ -209,11 +209,13 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
           Ops &amp; ledger inspector
         </h1>
         <p className="muted" style={{ margin: '0 auto 24px', maxWidth: 420, fontSize: 14, lineHeight: 1.6 }}>
-          Outbox replay controls, payment ledgers, idempotency fingerprints, and audit trails require an authenticated admin session.
+          {user
+            ? `Signed in as ${user.email} (${user.role}). Outbox replay controls, payment ledgers, idempotency fingerprints, and audit trails require an ADMIN account.`
+            : 'Outbox replay controls, payment ledgers, idempotency fingerprints, and audit trails require an authenticated admin session.'}
         </p>
         <button className="btn btn-primary" onClick={onOpenAuth}>
           <Lock size={16} strokeWidth={1.5} />
-          Sign in as organizer
+          {user ? 'Switch to organizer account' : 'Sign in as organizer'}
         </button>
       </div>
     );
@@ -311,26 +313,45 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
       )}
 
       <div className="filter-bar">
-        <div className="subtabs" style={{ marginBottom: 0 }}>
-          <button className={`subtab ${subtab === 'outbox' ? 'active' : ''}`} onClick={() => setSubtab('outbox')}>
+        <div className="subtabs" role="tablist" aria-label="Ledger tables" style={{ marginBottom: 0 }}>
+          <button
+            className={`subtab ${subtab === 'outbox' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subtab === 'outbox'}
+            onClick={() => setSubtab('outbox')}
+          >
             Outbox ({filteredOutbox.length})
           </button>
           <button
             className={`subtab ${subtab === 'reservations' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subtab === 'reservations'}
             onClick={() => setSubtab('reservations')}
           >
             Reservations ({filteredReservations.length})
           </button>
-          <button className={`subtab ${subtab === 'payments' ? 'active' : ''}`} onClick={() => setSubtab('payments')}>
+          <button
+            className={`subtab ${subtab === 'payments' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subtab === 'payments'}
+            onClick={() => setSubtab('payments')}
+          >
             Payments ({filteredPayments.length})
           </button>
           <button
             className={`subtab ${subtab === 'idempotency' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subtab === 'idempotency'}
             onClick={() => setSubtab('idempotency')}
           >
             Idempotency ({filteredIdem.length})
           </button>
-          <button className={`subtab ${subtab === 'audit' ? 'active' : ''}`} onClick={() => setSubtab('audit')}>
+          <button
+            className={`subtab ${subtab === 'audit' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subtab === 'audit'}
+            onClick={() => setSubtab('audit')}
+          >
             Audit log ({filteredAudit.length})
           </button>
         </div>
@@ -624,6 +645,12 @@ export function OpsLedgerView({ user, onOpenAuth }: Props) {
           <span className="mono">
             Showing {activeTotal === 0 ? 0 : sliceStart + 1}–{Math.min(sliceStart + PAGE_SIZE, activeTotal)} of{' '}
             {activeTotal}
+            {(subtab === 'audit' ? auditLogs.length >= 80 : (
+              subtab === 'outbox' ? outbox.length >= 120
+              : subtab === 'reservations' ? reservations.length >= 120
+              : subtab === 'payments' ? payments.length >= 120
+              : idempotency.length >= 120
+            )) ? ` (latest ${subtab === 'audit' ? 80 : 120} rows)` : ''}
           </span>
           <div className="row">
             <button className="btn btn-sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>

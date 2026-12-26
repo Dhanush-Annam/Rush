@@ -2,6 +2,7 @@ import type {
   AuditLogView,
   AuthResponse,
   CreateEventRequest,
+  DemoCheckoutResponse,
   EventMetricsSnapshot,
   EventSummary,
   HoldSeatResponse,
@@ -21,8 +22,10 @@ import type {
   UserView,
 } from './types';
 
-const TOKEN_STORAGE_KEY = 'rush_auth_token';
+const LEGACY_TOKEN_STORAGE_KEY = 'rush_auth_token';
+const CSRF_COOKIE_NAME = 'rush_csrf';
 const DEFAULT_TIMEOUT_MS = 15_000;
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -53,34 +56,58 @@ export class ApiError extends Error {
   }
 }
 
-export function getStoredToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
+export function readCookieValue(cookieHeader: string, name: string): string | null {
+  if (!cookieHeader) return null;
+  const target = `${name}=`;
+  for (const rawPart of cookieHeader.split(';')) {
+    const part = rawPart.trim();
+    if (part.startsWith(target)) {
+      const rawVal = part.slice(target.length).trim();
+      try {
+        return rawVal ? decodeURIComponent(rawVal) : null;
+      } catch {
+        return rawVal || null;
+      }
+    }
   }
+  return null;
 }
 
-export function setStoredToken(token: string | null): void {
+export function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null;
+  return readCookieValue(document.cookie, CSRF_COOKIE_NAME);
+}
+
+export function hasSessionCookie(): boolean {
+  return Boolean(getCsrfToken());
+}
+
+/**
+ * Removes any legacy browser token persisted in localStorage before HttpOnly cookie migration.
+ */
+export function clearLegacyStoredToken(): void {
   try {
-    if (token) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
+    localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
 }
 
+export function shouldAttachCsrfHeader(method?: string): boolean {
+  if (!method) return false;
+  return UNSAFE_METHODS.has(method.toUpperCase());
+}
+
 async function request<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
-  const token = getStoredToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((init?.headers as Record<string, string>) ?? {}),
   };
-  if (token && !headers.Authorization) {
-    headers.Authorization = `Bearer ${token}`;
+  if (shouldAttachCsrfHeader(init?.method) && !headers['X-CSRF-Token']) {
+    const csrf = getCsrfToken();
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
   }
 
   const controller = new AbortController();
@@ -90,6 +117,7 @@ async function request<T>(url: string, init?: RequestInit & { timeoutMs?: number
     const res = await fetch(url, {
       ...init,
       headers,
+      credentials: init?.credentials ?? 'same-origin',
       signal: init?.signal ?? controller.signal,
     });
     if (!res.ok) {
@@ -165,6 +193,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  logout: () =>
+    request<{ status: string }>('/api/auth/logout', {
+      method: 'POST',
+    }),
   me: () => request<UserView>('/api/auth/me'),
 
   // Events & Live Platform Stats
@@ -213,6 +245,19 @@ export const api = {
     request(`/api/reservations/${reservationId}/release`, {
       method: 'POST',
       body: JSON.stringify({ userId, holdToken }),
+    }),
+  demoCheckout: (
+    payload: {
+      reservationId: string;
+      holdToken: string;
+      simulateDecline?: boolean;
+    },
+    idempotencyKey?: string,
+  ) =>
+    request<DemoCheckoutResponse>('/api/demo/checkout', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload),
     }),
   submitPayment: (
     idempotencyKey: string,
