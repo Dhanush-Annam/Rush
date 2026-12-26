@@ -85,14 +85,14 @@ Displays live PostgreSQL, Redis, HikariCP pool, JVM heap, and outbox health alon
 
 | Layer | Technologies |
 |---|---|
-| **Frontend** | React 19, TypeScript 5.8, Vite 6, Recharts, `lucide-react`, `qrcode.react`, Playwright |
+| **Frontend** | React 19, TypeScript 5.9, Vite 6, Recharts, `lucide-react`, `qrcode.react`, Playwright |
 | **Backend** | Java 21 (virtual threads), Spring Boot 4.2.1, Spring MVC, Spring Data JPA / JDBC, Flyway (`V1`–`V6`), Actuator, Micrometer |
 | **Data & Queue** | PostgreSQL 17 (source of truth), Redis 7 (`appendonly yes`, `noeviction`, Lua scripts) |
 | **Edge & Deploy** | Docker Compose, Nginx 1.27, Caddy 2 |
 | **Local Monitoring** | Prometheus 3.2 (collects metrics from `/actuator/prometheus`), Grafana 11.6 (visualizes them) — local `docker-compose.yml` only |
 | **Load & QA** | Node.js runners (`loadtest/*.mjs`), k6 script (`loadtest/rush-benchmark.js`), Testcontainers |
 
-Prometheus and Grafana run only in the optional local stack (`docker-compose.yml --profile full`); they are not deployed in `docker-compose.prod.yml` or on the separately configured private VPS demo host.
+Prometheus and Grafana run only in the optional local stack (`docker-compose.yml --profile full`); they are not enabled in `docker-compose.prod.yml`.
 
 ## Architecture
 
@@ -173,14 +173,13 @@ All 12 burst and 12 sustained runs recorded **0 oversells, 0 unexpected errors, 
 
 | Check | Scope | Status |
 |---|---|---|
-| **Backend unit + Testcontainers** | **63** tests (`./mvnw -B -ntp test`) | Passed previously (63/63) |
-| **Frontend unit + build** | **16** tests (`node --test`), `tsc`, `vite build` | Passed previously (16/16) |
-| **Browser E2E (local)** | **8** Playwright tests (7 desktop, 1 mobile) on generic stack | Passed previously (8/8) |
-| **Strict TLS edge E2E** | **1** Playwright strict-edge test | Passed previously (1/1) |
+| **Backend unit + Testcontainers** | **63** tests (`./mvnw -B -ntp test`) | Passed from clean clone (`63/63`) |
+| **Frontend unit + build + audit** | **16** tests (`node --test`), `tsc`, `vite build`, `npm audit` | Passed from clean clone (`16/16`, `0` prod vulns) |
+| **Browser E2E (local)** | **8** Playwright tests (7 desktop, 1 mobile) on generic stack | Passed from clean clone (`8/8`) |
+| **Compose & fail-closed config** | Local Compose + prod missing-secret reject + Caddy `[80, 443]` | Passed from clean clone |
+| **Flyway upgrade (`V1`–`V6`)** | Isolated PG 17 repair (`V2`/`V3`/`V4`) + `V6` migration | Passed (`0` data loss, idempotent) |
+| **Strict TLS edge E2E** | **1** Playwright strict-edge test | Passed previously (`1/1`) |
 | **Live public E2E** | **1** simulated checkout + QR ticket on live demo | Passed previously |
-| **Private release script harness** | **11** mocked checks (private operator script, not bundled) | Prior local operator verification (11/11) |
-| **Remote GitHub Actions CI** | `.github/workflows/ci.yml` | **Not yet run remotely** |
-| **Human usability testing** | Real-user study | **Not yet conducted** |
 
 ## API Summary
 
@@ -188,7 +187,7 @@ All 12 burst and 12 sustained runs recorded **0 oversells, 0 unexpected errors, 
 |---|---|---|
 | **Auth** | `POST /api/auth/register`, `login`, `logout`, `GET /me` | Cookie (`HttpOnly`) or Bearer token + CSRF |
 | **Catalog & Live** | `GET /api/events`, `/{id}`, `/{id}/seats`, `/{id}/stream` | Paginated catalog + unbuffered SSE |
-| **Waiting Room** | `POST /api/events/{id}/queue/join`, `GET /status`, `/stats` | Atomic Lua FIFO + HMAC admission token |
+| **Waiting Room** | `POST /api/events/{id}/queue/join`, `GET /status`, `/stats`, `POST /promote` (admin) | Atomic Lua FIFO + HMAC admission token |
 | **Holds & Tickets** | `POST /api/reservations/holds`, `/{id}/release`, `GET /api/tickets` | Fenced `hold_token` + per-user caps |
 | **Payments** | `POST /api/demo/checkout`, `POST /api/payments/webhook` | Simulated checkout / HMAC-signed webhook |
 | **Ops (Admin/Local)** | `/api/ops/**`, `/api/simulations/**`, `GET /actuator/health` | Metrics endpoint blocked at edge (`403`) |
@@ -216,7 +215,13 @@ For source development, start dependencies with `docker compose up -d`, then run
 | **Local dev** | `docker-compose.yml` (`--profile full`) | Demo accounts, Chaos Lab, Prometheus & Grafana enabled | Relaxed defaults for local tests/benchmarks |
 | **Public full** | `docker-compose.prod.yml` | **Disabled** (includes Caddy 2; no Prometheus/Grafana) | Auth, admission queue, CSRF, HMAC webhooks, fail-closed limits |
 
-> The hosted live demo runs on a separately configured private VPS profile that is not bundled in this public repository; `docker-compose.prod.yml` and `.env.prod.example` provide the generic reproducible production template.
+> Use `docker-compose.prod.yml` and `.env.prod.example` as the generic reproducible production deployment template.
+
+## Known Limitations
+
+- **Single-node architecture:** Runs single-node PostgreSQL 17 and Redis 7 (`appendonly yes`, `noeviction`) without HA failover, multi-region replication, or automated offsite backups.
+- **Simulated payments only:** Browser checkout (`POST /api/demo/checkout`) and refund saga transitions are simulated; no real payment processor or money movement is integrated.
+- **Local benchmark scope:** All throughput and latency measurements come from a single-host laptop Docker loopback stack, not multi-node or public internet production capacity.
 
 ## Documentation
 

@@ -123,7 +123,7 @@ If a worker crashes mid-processing:
 
 ---
 
-## Failure Recovery Semantics & Verified Evidence (Phase F)
+## Failure Recovery Semantics & Verified Evidence
 
 Rush separates **fail-closed** security/control paths from **degraded** fast-path optimizations when Redis is unavailable:
 
@@ -138,7 +138,7 @@ Rush separates **fail-closed** security/control paths from **degraded** fast-pat
 
 ### Verified Local Failure Recovery Results (2026-12-26)
 
-Executed against uniquely named isolated containers (`rush-phasef-pg`, `rush-phasef-redis` with AOF, `rush-backend:phasef`) via [`loadtest/verify-failure-recovery.mjs`](../loadtest/verify-failure-recovery.mjs) (audited snapshot: [`docs/evidence/failure-recovery-2026-12-26.json`](evidence/failure-recovery-2026-12-26.json)):
+Executed against isolated local Docker containers (PostgreSQL 17, Redis 7 with AOF, Spring Boot backend) via [`loadtest/verify-failure-recovery.mjs`](../loadtest/verify-failure-recovery.mjs) (audited snapshot: [`docs/evidence/failure-recovery-2026-12-26.json`](evidence/failure-recovery-2026-12-26.json)):
 
 - **Strict Redis stop/start outage:** `/actuator/health` returned `503 DOWN`; `login` → `503 RATE_LIMIT_UNAVAILABLE`, `auth/me` & authenticated `queue/join` → `503 AUTH_REVOCATION_UNAVAILABLE`, public `queue/stats` → `503 QUEUE_UNAVAILABLE`. Earlier AOF-persisted `WAITING` entry survived restart (`position=1`). Recovered in **`395.24 ms`** after `docker start`.
 - **Degraded Redis stop/start outage (`REDIS_GATE_POSTGRES`):** `ops/system` reported `redisUp=false`; 20 concurrent hot-seat contenders produced **1 win (`201`), 19 conflicts (`409`), 0 unexpected errors**, PG `HELD=1`, `oversold=0`. Recovered in **`1,187.98 ms`** after `docker start`.
@@ -148,10 +148,9 @@ Executed against uniquely named isolated containers (`rush-phasef-pg`, `rush-pha
 
 ---
 
-## Fault Injection (Engineering Demo Mode)
+## Fault Injection (Local / Demo Mode)
 
-Fault flags are scoped to simulation runs / explicit headers so normal traffic stays clean:
-- `fail_payment_rate` (e.g. `0.20` for 20% payment failures)
-- `crash_after_payment_commit` (simulates process/worker crash between commit and response/outbox)
-- `duplicate_webhook_count` (replays identical payment callbacks concurrently)
-- `late_payment_delay_ms` (triggers the hold-expiry vs. late-payment refund race)
+Fault simulation is disabled in `prod` (`RUSH_CHAOS_ENABLED=false`) and enforced server-side:
+- `POST /api/simulations/run` (`ADMIN` only): `scenario` (`STAMPEDE_ALL_SEATS`, `HOT_SEAT_CONTENTION`, `PAYMENT_FAILURES`, `DUPLICATE_WEBHOOKS`, `CRASH_AFTER_COMMIT`), `paymentFailurePercent` (`0`–`100`), and `duplicateWebhookFactor` (`1`–`10`).
+- `POST /api/payments/webhook`: `crashAfterCommit` (boolean; rejected when `rush.chaos.enabled=false`).
+- Expired-hold / late-payment refund races are exercised externally via `loadtest/verify-failure-recovery.mjs` using a short hold TTL and a delayed signed callback.

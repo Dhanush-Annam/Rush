@@ -71,7 +71,7 @@ Before upgrading, back up PostgreSQL and retain the previous image tags (or comm
 
 ## CI/CD Workflows
 
-No remote CI or automated deployment is configured by default.
+GitHub Actions CI runs automatically on pushes and pull requests to `main`. Automated deployment is opt-in.
 
-- **CI (`.github/workflows/ci.yml`):** Runs backend unit and Testcontainers integration tests, frontend typecheck/tests/build/audit, local and generic production Compose validation (including fail-closed missing-secret checks), image builds, and isolated Playwright E2E tests. Requires no private deployment files.
-- **CD (`.github/workflows/cd.yml`):** Disabled by default (`ENABLE_GHCR_PUBLISH` and `ENABLE_PRODUCTION_DEPLOY` unset). Publishing immutable GHCR images and deploying via a forced-command SSH operator hook remain inactive until you configure repository variables, protected `production` environment secrets, and a separately provisioned server operator script.
+- **CI (`.github/workflows/ci.yml`):** Self-contained checks for backend unit/Testcontainers suites, frontend typecheck/tests/build/audit, local and generic production Compose validation (including missing-secret rejection), image builds, and isolated Playwright E2E tests.
+- **CD (`.github/workflows/cd.yml`):** Disabled until `ENABLE_GHCR_PUBLISH` and `ENABLE_PRODUCTION_DEPLOY` are set with protected `production` environment secrets and an external forced-command SSH operator script.

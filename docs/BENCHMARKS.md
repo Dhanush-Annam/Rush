@@ -1,14 +1,14 @@
 # Rush Contention Benchmark Report
 
 This document records **actual measured results** from isolated local Docker stacks using:
-- **Burst spike suite (Phase D):** [`loadtest/run-benchmark.mjs`](../loadtest/run-benchmark.mjs)
-- **Sustained mixed & hot-seat suite (Phase F):** [`loadtest/run-sustained-benchmark.mjs`](../loadtest/run-sustained-benchmark.mjs) via [`loadtest/run-isolated-sustained.mjs`](../loadtest/run-isolated-sustained.mjs)
+- **Burst spike suite:** [`loadtest/run-benchmark.mjs`](../loadtest/run-benchmark.mjs)
+- **Sustained mixed & hot-seat suite:** [`loadtest/run-sustained-benchmark.mjs`](../loadtest/run-sustained-benchmark.mjs) via [`loadtest/run-isolated-sustained.mjs`](../loadtest/run-isolated-sustained.mjs)
 
 Burst and sustained results are kept **strictly separate**; no numbers are extrapolated or fabricated, and single-host local numbers are **not** production capacity claims.
 
-## Phase F — Sustained Performance Benchmarks (2026-12-26)
+## Sustained Performance Benchmarks (2026-12-26)
 
-Bounded, rate-paced sustained workloads executed sequentially against freshly created isolated loopback containers (`rush-phasef-bench-backend`, `rush-phasef-bench-pg`, `rush-phasef-bench-redis` on `127.0.0.1:18083`, `15435`, `16381`).
+Bounded, rate-paced sustained workloads executed sequentially against freshly created isolated loopback containers (PostgreSQL 17, Redis 7, Spring Boot backend on `127.0.0.1:18083`, `15435`, `16381`).
 
 | Field | Value |
 |---|---|
@@ -16,7 +16,7 @@ Bounded, rate-paced sustained workloads executed sequentially against freshly cr
 | Runner | `node-http-sustained` ([`loadtest/run-sustained-benchmark.mjs`](../loadtest/run-sustained-benchmark.mjs)) |
 | Host Hardware | `win32` 10.0.26300 (`x64`), 12th Gen Intel Core i5-12450HX (12 logical CPUs), 15.71 GiB RAM |
 | Client Runtime | Node.js `v26.10.0` (loopback `127.0.0.1:18083`) |
-| Backend Container | `rush-backend:phasef` (OpenJDK 21, Spring Boot 4.2.1, virtual threads `true`, HikariCP max `30`) |
+| Backend Container | `rush-backend:phasef` (recorded local image tag; OpenJDK 21, Spring Boot 4.2.1, virtual threads `true`, HikariCP max `30`) |
 | Database / Cache | PostgreSQL `17` (`postgres:17-alpine`), Redis `7` (`redis:7-alpine`, `appendonly yes`, `noeviction`) |
 | Warmup | `10s` per strategy on disposable event (excluded from measured rows) |
 | `SUSTAINED_MIXED` Mix | `35s` target window (`36.2–37.0s` actual incl. drain), 2 fresh 480-seat events (`960` seats, `600` bookable), `65%` hold+release / `25%` 10-seat hot window / `10%` completed simulated booking, `50ms` think time |
@@ -80,9 +80,9 @@ node loadtest/run-isolated-sustained.mjs
 
 ---
 
-## Phase D — Synchronized Burst Benchmarks (2026-12-25)
+## Synchronized Burst Benchmarks (2026-12-25)
 
-## Environment & Test Configuration
+### Environment & Test Configuration
 
 | Field | Value |
 |---|---|
@@ -90,7 +90,7 @@ node loadtest/run-isolated-sustained.mjs
 | Runner | `node-http` ([`loadtest/run-benchmark.mjs`](../loadtest/run-benchmark.mjs)) |
 | Host Hardware | `win32` 10.0.26300 (`x64`), 12th Gen Intel Core i5-12450HX (12 logical CPUs), 15.71 GiB RAM |
 | Client Runtime | Node.js `v26.10.0` (single host over loopback `127.0.0.1:18080`) |
-| Backend Container | `rush-backend:phase-d` (Eclipse Temurin OpenJDK 21, Spring Boot 4.2.1, virtual threads `true`, HikariCP max pool `30`) |
+| Backend Container | `rush-backend:phase-d` (recorded local image tag; Eclipse Temurin OpenJDK 21, Spring Boot 4.2.1, virtual threads `true`, HikariCP max pool `30`) |
 | Database | PostgreSQL `17.11` (`postgres:17-alpine`) |
 | Cache / Gate | Redis `7.4.12` (`redis:7-alpine`, `appendonly yes`, `noeviction`) |
 | Fixture Event | `11111111-1111-1111-1111-111111111111` (100 seats, `holdTtlSeconds=120`) |
@@ -98,7 +98,7 @@ node loadtest/run-isolated-sustained.mjs
 | Payment / Replay Check | Enabled on the `100`-VU tier (`3` concurrent duplicate webhooks per accepted hold) |
 | Raw Artifact (audited snapshot) | [`docs/evidence/burst-benchmark-2026-12-25.json`](evidence/burst-benchmark-2026-12-25.json) (zero secrets/tokens) |
 
-## Measured Results (2026-12-25, Local Isolated Stack)
+### Measured Results (2026-12-25, Local Isolated Stack)
 
 All 12 measured runs passed every invariant check (`0` oversold seats, `0` unexpected errors, `0` HTTP 429 rate-limit hits, exact winning holds, exact confirmed reservations, exact tickets issued, and exact idempotency replay counts).
 
@@ -128,20 +128,20 @@ All 12 measured runs passed every invariant check (`0` oversold seats, `0` unexp
 | `HOT_SEAT` | `POSTGRES_PESSIMISTIC` | 3 | 1 | 2 | 0 | 11.57 | 11.46 |
 | `HOT_SEAT` | `REDIS_GATE_POSTGRES` | 3 | 1 | 2 | 0 | 11.90 | 11.60 |
 
-## Tradeoffs & Observations
+### Tradeoffs & Observations
 
 1. **Redis fast-fail pre-gating (`REDIS_GATE_POSTGRES`) consistently led under burst contention:** At `250` VUs it delivered **1,830.22 req/s** (`116.25 ms` P95) on `HOT_SEAT` (**2.83×** `POSTGRES_CONDITIONAL`, **2.18×** `POSTGRES_PESSIMISTIC`) and **1,309.84 req/s** (`174.64 ms` P95) on `STAMPEDE` (**1.59×** `POSTGRES_CONDITIONAL`, **1.18×** `POSTGRES_PESSIMISTIC`) by rejecting losing contention at Redis before requests wait on the 30-connection HikariCP pool.
 2. **PostgreSQL row locking vs conditional update:** In this single-host run, `POSTGRES_PESSIMISTIC` outperformed `POSTGRES_CONDITIONAL` on the `100`/`250`-VU `STAMPEDE` and `250`-VU `HOT_SEAT` runs, while `POSTGRES_CONDITIONAL` had slightly higher throughput and lower P95 on the `100`-VU `HOT_SEAT` run (`1,078.44` vs `981.10` req/s). Both guaranteed zero oversells. Strategy choice depends on pool sizing, query structure, and whether Redis is available.
 3. **Correctness boundary:** Redis is strictly a contention-shedding optimization; PostgreSQL conditional updates, fencing tokens (`hold_token`), partial unique index `uq_confirmed_reservation_per_seat`, `idempotency_keys`, and `FOR UPDATE SKIP LOCKED` outbox workers remain the sole authority for seat ownership and ticket issuance.
 
-## Limitations & Methodology Caveats
+### Limitations & Methodology Caveats
 
 - **Single-host loopback:** Load generator, JVM, PostgreSQL, and Redis shared one Windows laptop (Docker Desktop WSL2 VM). CPU scheduling, loopback networking, and disk I/O compete with the system under test.
 - **Short burst, single trial per cell:** Each row is one synchronized burst after a 20-VU warmup, not a steady-state multi-minute soak or multi-trial confidence interval. Variance between runs on a laptop can easily shift small differences (such as 100-VU `HOT_SEAT` conditional vs pessimistic).
 - **Local non-strict mode:** Auth enforcement, waiting-room admission tokens, and HMAC webhook signature checks are disabled in the local dev fixture so the benchmark isolates hold/confirm contention. Production profile adds token verification, HMAC verification, CSRF/cookie checks, and stricter rate limiting (`30 req / 10s`).
-- **`k6` note:** `k6` was not installed on this machine, so the measured Phase D runs used the zero-dependency Node.js runner [`loadtest/run-benchmark.mjs`](../loadtest/run-benchmark.mjs). [`loadtest/rush-benchmark.js`](../loadtest/rush-benchmark.js) is maintained for running the same scenarios with `grafana/k6`.
+- **`k6` note:** `k6` was not installed on this machine, so the measured burst runs used the zero-dependency Node.js runner [`loadtest/run-benchmark.mjs`](../loadtest/run-benchmark.mjs). [`loadtest/rush-benchmark.js`](../loadtest/rush-benchmark.js) is maintained for running the same scenarios with `grafana/k6`.
 
-## How to Reproduce Locally
+### How to Reproduce Locally
 
 Start an isolated local dev stack (non-prod profile, `RUSH_CHAOS_ENABLED=true`, seeded demo accounts enabled):
 
