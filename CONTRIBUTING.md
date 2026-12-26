@@ -34,10 +34,23 @@ cd backend
 ### Frontend
 ```powershell
 cd frontend
-npm run lint
 npm run typecheck
 npm test
 npm run build
+```
+
+### Browser E2E (Playwright)
+```powershell
+cd frontend
+npm ci
+npx playwright install chromium   # or pass PW_CHANNEL=chrome to reuse local Chrome
+$env:RUSH_E2E_BASE_URL = "http://localhost:3000"
+npm run test:e2e:local
+
+# Optional strict-mode edge suite (against Caddy HTTPS -> Nginx -> prod backend)
+$env:RUSH_E2E_STRICT_URL = "https://localhost:28443"
+$env:RUSH_E2E_IGNORE_TLS = "true"  # only for local internal TLS certs
+npm run test:e2e:strict
 ```
 
 ## Engineering Standards
